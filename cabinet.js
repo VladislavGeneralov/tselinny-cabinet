@@ -5,7 +5,7 @@
 (() => {
   "use strict";
 
-  const WEBAPP_URL = "" /* set after the cabinet Apps Script project is deployed (cabinet/gas) — NOT the old events web app */;
+  const WEBAPP_URL = "https://script.google.com/macros/s/AKfycbyNQQql3IH4JsrGUOiVYuXUvz7YsW-dMlB5N-Vh4denDsp-zOJGLCCJSbDzXKqCbWzgbg/exec"; // cabinet Apps Script project (cabinet/gas), NOT the old events web app
   const MOCK = /[?&]mock=1(&|$)/.test(location.search);
   const LS = { t: "cab_t", role: "cab_role", list: "cab_list" };
   const NONE = "none";
