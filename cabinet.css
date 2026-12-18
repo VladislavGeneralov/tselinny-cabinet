@@ -27,7 +27,7 @@ main.wrap { padding-top: 32px; padding-bottom: 48px; }
 
 .h1 { font-size: 22px; line-height: 28px; font-weight: 700; margin: 0 0 8px; }
 .sub { font-size: 13px; color: var(--dim); margin: 0 0 24px; }
-.who { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; } /* row 1: the five people; row 2: «Организатор», «Просто смотрю» — same size */
+.who { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; } /* row 1: the five people; row 2: «Организатор», «Открыть для просмотра» — same size */
 .who-btn { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 0; height: 64px; padding: 0 16px; text-align: left; }
 .who-btn.on { background: var(--ink); color: #000; }
 .who-btn.on .who-title { color: #555; }

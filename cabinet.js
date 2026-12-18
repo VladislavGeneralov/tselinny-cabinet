@@ -266,7 +266,7 @@
   const stepsOf = res => (res && res.steps) || (data && data.steps) || [];
 
   function roleName(key, roles) {
-    if (key === NONE) return "просто смотрю";
+    if (key === NONE) return "только просмотр";
     if (key === "ROLE_ORGANISER") return "Организатор";
     return roles[key] || "";
   }
@@ -373,7 +373,7 @@
     const roles = rolesOf(), titles = titlesOf(), cur = myRole();
     const keys = WHO_ROLES.concat(["ROLE_ORGANISER", NONE]);
     const btn = k => {
-      const name = k === NONE ? "Просто смотрю" : k === "ROLE_ORGANISER" ? "Организатор" : cap(roles[k] || k);
+      const name = k === NONE ? "Открыть для просмотра" : k === "ROLE_ORGANISER" ? "Организатор" : cap(roles[k] || k);
       const t = k === NONE ? "" : titles[k] || "";
       return '<button class="btn who-btn' + (k === cur ? " on" : "") + '" data-role="' + esc(k) + '">' +
         '<span class="who-name">' + esc(name) + "</span>" +
