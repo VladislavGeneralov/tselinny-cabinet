@@ -251,7 +251,8 @@
 
   function stamp(t) {
     if (t == null || t === "") return "";
-    const w = typeof t === "number" ? wall(t) : parseIso(t);
+    // ms, or an ISO moment with a zone (Z / +05:00) → Almaty wall clock; a bare ISO is already wall clock
+    const w = typeof t === "number" ? wall(t) : /(Z|[+-]\d\d:?\d\d)$/.test(String(t)) && !isNaN(Date.parse(t)) ? wall(Date.parse(t)) : parseIso(t);
     if (!w) return "";
     return w.ymd === today() ? hm(w) : dm(w) + " " + hm(w);
   }
@@ -407,7 +408,11 @@
       (canMine ? f("mine", "Ждут меня", mine.length) : "") +
       f("all", "Предстоящие", upcoming.length) + f("past", "Прошедшие", past.length) + "</div>";
 
-    const rows = list => '<div class="rows">' + list.map(e => rowHtml(e, steps, roles)).join("") + "</div>";
+    // column heads: the stage names stand once above the stage track
+    const head = '<div class="row head"><span class="h-date">Дата</span><span class="h-main">Мероприятие</span>' +
+      '<span class="bar">' + SEGMENTS.map(s => '<i class="seg"><span>' + esc(s.name) + "</span></i>").join("") + "</span>" +
+      '<span class="h-wait">Ждём</span></div>';
+    const rows = list => '<div class="rows">' + head + list.map(e => rowHtml(e, steps, roles)).join("") + "</div>";
     if (filter === "mine") html += mine.length ? rows(mine) : '<div class="empty">Вас сейчас ничего не ждёт.</div>';
     else if (filter === "past") html += past.length ? rows(past) : '<div class="empty">Прошедших мероприятий нет.</div>';
     else html += upcoming.length ? rows(upcoming) : '<div class="empty">Предстоящих мероприятий нет.</div>';
@@ -419,15 +424,21 @@
   function rowHtml(e, steps, roles) {
     const segs = SEGMENTS.map(seg => {
       const s = e.fin ? "done" : segState(seg, e);
-      return '<i class="seg ' + s + '" title="' + esc(segTip(seg, s, e, steps, roles)) + '"></i>';
+      // the stage that waits carries the names of whom we wait for (shown under it)
+      return '<i class="seg ' + s + '" title="' + esc(segTip(seg, s, e, steps, roles)) + '"><span>' + esc(seg.name) + "</span>" +
+        (s === "wait" ? "<em>" + waitNames({ st: pick(e.st, seg.steps) }, steps, roles).map(esc).join(", ") + "</em>" : "") + "</i>";
     }).join("");
-    const names = waitNames(e, steps, roles);
+    const names = waitNames(e, steps, roles), meName = roles[myRole()] || "";
+    const nameHtml = n => n === meName ? '<b class="me-n">' + esc(n) + "</b>" : esc(n);
     const waitHtml = e.fin ? '<span class="r-wait fin">всё готово</span>'
-      : '<span class="r-wait">' + (names.length ? "ждём: " + esc(names.join(", ")) : "") + "</span>";
-    return '<a class="row" href="#/e/' + encodeURIComponent(e.d) + '">' +
+      : '<span class="r-wait">' + (names.length ? '<span class="w-l">ждём: </span>' + names.map(nameHtml).join(", ") : "") + "</span>";
+    const mineCls = !e.fin && !isPast(e) && waitsForMe(e, steps, myRole()) ? " mine" : "";
+    const mySteps = mineCls ? steps.filter(s => s.who === myRole() && (e.st || {})[s.id] === "wait").map(s => s.title) : [];
+    const myHtml = mySteps.length ? '<span class="r-my">ваш шаг: ' + esc(mySteps.join(", ")) + "</span>" : "";
+    return '<a class="row' + mineCls + '" href="#/e/' + encodeURIComponent(e.d) + '">' +
       '<span class="r-date">' + esc(rowDate(e)) + "</span>" +
       '<span class="r-main"><span class="r-title">' + esc(e.title || "Без названия") + "</span>" +
-      '<span class="r-speaker">' + esc(e.speaker || "") + "</span></span>" +
+      '<span class="r-speaker">' + esc(e.speaker || "") + "</span>" + myHtml + "</span>" +
       '<span class="bar">' + segs + "</span>" +
       waitHtml + "</a>";
   }
@@ -451,7 +462,7 @@
     const meta = [longDates(e), e.venue, e.free ? "бесплатное" : "платное"].filter(Boolean).map(esc).join(" · ");
     const at = stamp(e.t);
 
-    const stepsHtml = steps.map(s => {
+    const stepsLi = steps.map(s => {
       const state = st[s.id] || "future";
       const mine = role && role !== NONE && s.who === role;
       let line;
@@ -465,7 +476,21 @@
       else line = '<span class="mute">ещё рано</span>';
       return '<li class="step ' + state + (mine ? " mine" : "") + '"><div class="s-title">' + esc(s.title) + "</div>" +
         '<div class="s-state">' + line + "</div></li>";
+    });
+    // the 15 steps grouped into the same 5 stages as the list's track
+    const byId = {}; steps.forEach((s, i) => { byId[s.id] = stepsLi[i]; });
+    const gWord = { done: "готово", wait: "ждём", future: "ещё рано", skip: "не нужно" };
+    const stagesHtml = SEGMENTS.map(seg => {
+      const gs = e.fin ? "done" : segState(seg, e);
+      return '<section class="stage ' + gs + '"><h2 class="g-head"><span class="g-name">' + esc(seg.name) + '</span><span class="g-state">' + gWord[gs] + "</span></h2>" +
+        '<ol class="steps">' + seg.steps.map(id => byId[id] || "").join("") + "</ol></section>";
     }).join("");
+
+    // «Ваш шаг»: what waits for the chosen person, first and large
+    const myWait = role && role !== NONE && !e.archived ? steps.filter(s => s.who === role && st[s.id] === "wait") : [];
+    const mineHtml = myWait.length ? '<div class="ev-mine"><div class="m-label">Ваш шаг</div>' + myWait.map(s =>
+      '<div class="m-step"><div class="m-title">' + esc(s.title) + "</div>" +
+      ((why[s.id] || []).length ? '<ul class="m-why">' + why[s.id].map(x => "<li>" + esc(x) + "</li>").join("") + "</ul>" : "") + "</div>").join("") + "</div>" : "";
 
     const link = (url, label, extra) => url
       ? '<li><a href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(label) + "</a>" + (extra || "") + "</li>" : "";
@@ -479,18 +504,18 @@
     const fs = freshState[d];
     let fresh = "";
     if (!e.archived) {
-      fresh = fs === "loading" ? '<span class="mute">читаю документ…</span>' : '<a href="#" data-fresh>обновить сейчас</a>';
-      if (fs && fs !== "loading") fresh += ' <span class="err-t">' + esc(errText(fs === "server" ? "read" : fs)) + "</span>";
+      // the one main button of the screen; while reading, the button itself says so
+      fresh = '<button class="btn main" data-fresh' + (fs === "loading" ? " disabled>Читаю документ…" : ">Обновить сейчас") + "</button>";
     }
-    const atParts = [at ? "данные на " + esc(at) : "", fresh].filter(Boolean);
-    const atHtml = atParts.length ? '<div class="ev-at">' + atParts.join(" · ") + "</div>" : "";
+    let atHtml = at ? '<div class="ev-at">данные на ' + esc(at) + "</div>" : "";
+    if (!e.archived && fs && fs !== "loading") atHtml += '<div class="ev-at err-t">' + esc(errText(fs === "server" ? "read" : fs)) + "</div>";
 
     app.innerHTML = back +
-      '<div class="ev-head"><h1 class="ev-title">' + esc(e.title || "Без названия") + "</h1>" +
+      '<div class="ev-head"><div class="ev-facts"><h1 class="ev-title">' + esc(e.title || "Без названия") + "</h1>" +
       (e.speaker ? '<div class="ev-speaker">' + esc(e.speaker) + "</div>" : "") +
       '<div class="ev-meta">' + meta + "</div>" +
-      atHtml + "</div>" +
-      '<div class="ev-cols"><ol class="steps">' + stepsHtml + "</ol>" +
+      atHtml + '</div><div class="ev-act">' + fresh + "</div></div>" + mineHtml +
+      '<div class="ev-cols"><div class="stages">' + stagesHtml + "</div>" +
       '<div class="links"><ul>' + links + "</ul></div></div>";
     const fl = app.querySelector("[data-fresh]");
     if (fl) fl.addEventListener("click", ev => { ev.preventDefault(); freshCard(d); });

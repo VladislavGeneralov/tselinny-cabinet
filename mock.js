@@ -94,7 +94,7 @@
   }
 
   function answer(msg) {
-    const now = new Date().toISOString();
+    const now = Date.now(); // the real server sends ms
     if (!msg || msg.v !== 1 || !msg.t || msg.t === "bad") return { ok: false, error: "invalid", fields: ["t"] };
     const common = { ok: true, now, roles: ROLES, roleTitles: ROLE_TITLES, steps: STEPS };
     if (msg.action === "cabList") return Object.assign(common, { events: EVENTS.map(row) });
