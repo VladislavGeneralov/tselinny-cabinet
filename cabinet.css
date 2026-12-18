@@ -23,13 +23,15 @@ main.wrap { padding-bottom: 48px; }
 .h1 { font-size: 22px; font-weight: 700; margin: 16px 0 4px; }
 .sub { font-size: 13px; color: #9a9aa4; margin: 0 0 20px; }
 .who { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
-.who-btn { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 12px 16px; text-align: left; min-height: 56px; justify-content: center; }
+.who-btn { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 12px 16px; text-align: left; height: 64px; justify-content: center; } /* one cluster → one size: same height with or without a job title */
 .who-btn.on { border-width: 1px; box-shadow: inset 3px 0 0 #f2f2f5; }
 .who-name { font-size: 16px; }
 .who-title { font-size: 13px; color: #9a9aa4; }
 
 /* List */
-.filters { display: flex; gap: 8px; margin: 8px 0 16px; flex-wrap: wrap; }
+/* one cluster → one size (Vlad's rule, WEBAUDIO_STYLE.md): every filter as wide as the widest, never wraps */
+.filters { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; width: max-content; gap: 8px; margin: 8px 0 16px; }
+.fbtn { white-space: nowrap; }
 .fbtn { font-size: 13px; padding: 6px 14px; }
 .fbtn .n { color: #9a9aa4; }
 .fbtn.on { background: #f2f2f5; color: #000; }
