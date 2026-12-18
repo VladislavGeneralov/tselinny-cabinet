@@ -1,5 +1,6 @@
 // Events cabinet, stage 1: view only (process/PRODUCT_PROPOSAL.md §2Б + Vlad's decisions).
-// Routes: #/ list, #/e/<docId> event, #/who «Кто вы?». Token from #t= / ?t= → localStorage.
+// Routes: #/ list, #/e/<docId> event, #/who «Кто вы?». Token from #t= / ?t= → localStorage once the server accepts it.
+// Times are Almaty wall clock (UTC+5, no DST since 2024): taken from the ISO text itself, never converted by the browser.
 // Server: same Apps Script web app as buy.js, POST text/plain JSON (no CORS preflight).
 // ?mock=1 → answers come from mock.js, no network.
 (() => {
@@ -17,7 +18,10 @@
     { name: "Билеты", steps: ["sentYK", "links"], paid: true },
     { name: "Сайт", steps: ["sentSite"] },
   ];
-  const LIST_STALE_MS = 60 * 1000;
+  const LIST_STALE_MS = 60 * 1000;           // list / card older than this → re-read on return to the tab
+  const FETCH_TIMEOUT_MS = 30 * 1000;
+  const ALMATY_MS = 5 * 3600 * 1000;
+  const KEEP_PAST_DAYS = 365;                  // older past events are not kept in localStorage (the server still has them)
 
   const $ = s => document.querySelector(s);
   const app = $("#app"), meEl = $("#me"), statusEl = $("#status");
@@ -31,10 +35,14 @@
   /* ---------------- state ---------------- */
 
   let token = null;
+  let pending = null;               // a token from the link, not yet accepted by the server (the stored one stays)
+  let notice = null;
   let fatal = null;                 // 'invalid' → dead link screen
   let data = null;                  // last cabList response
   let listState = "idle", listErr = null, listAt = 0;
   const cards = {};                 // d → cabCard response
+  const cardAt = {};                // d → ms of the last good cabCard
+  let backHash = null;              // the screen to return to after «Кто вы?»
   const cardState = {}, cardErr = {};
   const freshState = {};            // d → 'loading' | error kind | null
   let filter = null;                // 'mine' | 'all' | 'past'
@@ -49,50 +57,81 @@
     if (q.has("t")) { t = q.get("t"); q.delete("t"); }
     let hash = location.hash;
     const m = /^#\/?t=([^&]*)/.exec(hash);
-    if (m) { t = decodeURIComponent(m[1]); hash = "#/"; }
+    const dec = s => { try { return decodeURIComponent(s); } catch (e) { return s; } };
+    if (m) { t = dec(m[1]); hash = "#/"; }
     else {
       const m2 = /[?&]t=([^&]*)/.exec(hash);
-      if (m2) { t = decodeURIComponent(m2[1]); hash = hash.replace(/[?&]t=[^&]*/, ""); }
+      if (m2) { t = dec(m2[1]); hash = hash.replace(/[?&]t=[^&]*/, ""); }
     }
     if (t) {
-      if (t !== lsGet(LS.t)) { lsSet(LS.list, null); data = null; }
-      lsSet(LS.t, t);
       const qs = q.toString();
       history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + (hash || "#/"));
+      if (t !== lsGet(LS.t)) { pending = t; return t; }
     }
     return lsGet(LS.t);
+  }
+
+  // The server answered ok to the link's token: now it replaces the stored one.
+  function accept(sent) {
+    if (!pending || sent !== pending) return;
+    if (lsGet(LS.t) !== pending) lsSet(LS.list, null);
+    lsSet(LS.t, pending);
+    pending = null;
   }
 
   /* ---------------- server ---------------- */
 
   async function post(msg) {
     if (MOCK) return window.CAB_MOCK.post(msg);
-    const r = await fetch(WEBAPP_URL, {
-      method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(msg)
-    });
-    return r.json();
+    const ctl = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), FETCH_TIMEOUT_MS) : 0;
+    let text;
+    try {
+      const r = await fetch(WEBAPP_URL, {
+        method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(msg),
+        signal: ctl ? ctl.signal : undefined
+      });
+      text = await r.text();
+    } catch (e) {
+      throw fail("net"); // no network or 30 s without an answer
+    } finally {
+      clearTimeout(timer);
+    }
+    try { return JSON.parse(text); } catch (e) { throw fail("html"); } // a Google error / login page instead of JSON
   }
 
   const fail = kind => { const e = new Error(kind); e.kind = kind; return e; };
 
   async function call(action, extra) {
+    const sent = token;
     let res;
-    try { res = await post(Object.assign({ v: 1, action, t: token }, extra)); }
-    catch (e) { throw fail("net"); }
-    if (!res || typeof res !== "object") throw fail("server");
-    if (res.ok) return res;
+    try { res = await post(Object.assign({ v: 1, action, t: sent }, extra)); }
+    catch (e) { throw e && e.kind ? e : fail("net"); }
+    if (!res || typeof res !== "object") throw fail("html");
+    if (res.ok) { accept(sent); return res; }
     if (res.error === "invalid") {
       const f = res.fields || [];
       if (f.indexOf("d") >= 0 && f.indexOf("t") < 0) throw fail("notfound");
+      if (pending && sent === pending) { // the new link is dead: back to the stored one, if any
+        pending = null;
+        const old = lsGet(LS.t);
+        if (old) {
+          token = old;
+          notice = "Ссылка из адреса не работает — открыт кабинет по сохранённой ссылке.";
+          return call(action, extra);
+        }
+      }
+      if (sent !== token) return call(action, extra); // another request already switched the token
       throw fail("invalid");
     }
+    if (res.error === "read") throw fail("read");
     throw fail("server");
   }
 
   function onFatal(e) {
     if (e.kind !== "invalid") return false;
     fatal = "invalid";
-    lsSet(LS.t, null); lsSet(LS.list, null);
+    if (lsGet(LS.t) === token) { lsSet(LS.t, null); lsSet(LS.list, null); }
     data = null;
     return true;
   }
@@ -103,7 +142,7 @@
     try {
       data = await call("cabList");
       listAt = Date.now();
-      lsSet(LS.list, JSON.stringify(data));
+      saveList();
       listState = "idle";
     } catch (e) {
       listState = "error"; listErr = e.kind;
@@ -118,6 +157,7 @@
     try {
       const res = await call("cabCard", { d });
       cards[d] = res;
+      cardAt[d] = Date.now();
       cardState[d] = "idle";
       syncRow(res);
     } catch (e) {
@@ -134,6 +174,7 @@
     try {
       const res = await call("cabCard", { d, fresh: true });
       cards[d] = res;
+      cardAt[d] = Date.now();
       syncRow(res);
       freshState[d] = null;
     } catch (e) {
@@ -151,57 +192,68 @@
     ["title", "speaker", "dates", "last", "venue", "free", "st", "fin", "t", "docUrl", "archived"].forEach(k => {
       if (k in res.event) row[k] = res.event[k];
     });
-    lsSet(LS.list, JSON.stringify(data));
+    saveList();
+  }
+
+  // localStorage copy of the list: past events older than a year are left out; a full storage just drops the copy.
+  function saveList() {
+    if (!data) return;
+    const cut = wall(Date.now() - KEEP_PAST_DAYS * 864e5).ymd;
+    const keep = Object.assign({}, data, { events: (data.events || []).filter(e => !(isPast(e) && lastDay(e) < cut)) });
+    try { localStorage.setItem(LS.list, JSON.stringify(keep)); }
+    catch (e) { try { localStorage.removeItem(LS.list); } catch (e2) { /* private mode */ } }
   }
 
   /* ---------------- dates ---------------- */
 
+  // 'YYYY-MM-DD' or 'YYYY-MM-DDTHH:MM…' → { ymd, y, mo, d, h, mi, time }; an impossible time keeps the date.
   function parseIso(s) {
-    if (s == null || s === "") return null;
-    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
-    if (m) return { d: new Date(+m[1], +m[2] - 1, +m[3]), time: false };
-    const d = new Date(s);
-    return isNaN(d) ? null : { d, time: true };
+    const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/.exec(s == null ? "" : String(s));
+    if (!m || +m[2] < 1 || +m[2] > 12 || +m[3] < 1 || +m[3] > 31) return null;
+    const time = m[4] != null && +m[4] < 24 && +m[5] < 60;
+    return { ymd: m[1] + "-" + m[2] + "-" + m[3], y: +m[1], mo: +m[2], d: +m[3], h: time ? +m[4] : 0, mi: time ? +m[5] : 0, time };
   }
-  const ymd = d => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
-  const dm = d => pad(d.getDate()) + "." + pad(d.getMonth() + 1);
-  const hm = d => pad(d.getHours()) + ":" + pad(d.getMinutes());
+  const wall = ms => parseIso(new Date(ms + ALMATY_MS).toISOString()); // a moment → Almaty wall clock
+  const today = () => wall(Date.now()).ymd;
+  const dm = x => pad(x.d) + "." + pad(x.mo);
+  const hm = x => pad(x.h) + ":" + pad(x.mi);
+  const key = x => x.ymd + (x.time ? hm(x) : "");
 
   function evDates(e) {
-    return (e.dates || []).map(parseIso).filter(Boolean).sort((a, b) => a.d - b.d);
+    return (e.dates || []).map(parseIso).filter(Boolean).sort((a, b) => key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
   }
-  function firstDay(e) { const ds = evDates(e); return ds.length ? ymd(ds[0].d) : "9999-99-99"; }
+  function firstDay(e) { const ds = evDates(e); return ds.length ? ds[0].ymd : "9999-99-99"; }
   function lastDay(e) {
     const l = parseIso(e.last);
-    if (l) return ymd(l.d);
+    if (l) return l.ymd;
     const ds = evDates(e);
-    return ds.length ? ymd(ds[ds.length - 1].d) : "9999-99-99";
+    return ds.length ? ds[ds.length - 1].ymd : "9999-99-99";
   }
-  const isPast = e => !!e.archived || lastDay(e) < ymd(new Date());
+  const isPast = e => !!e.archived || lastDay(e) < today();
 
   function rowDate(e) {
     const ds = evDates(e);
     if (!ds.length) return "—";
-    const a = dm(ds[0].d), b = dm(ds[ds.length - 1].d);
+    const a = dm(ds[0]), b = dm(ds[ds.length - 1]);
     return a === b ? a : a + "–" + b;
   }
 
   function longDates(e) {
-    const thisYear = new Date().getFullYear();
+    const thisYear = wall(Date.now()).y;
     return evDates(e).map(x => {
-      const o = { weekday: "short", day: "numeric", month: "long" };
-      if (x.d.getFullYear() !== thisYear) o.year = "numeric";
-      let s = x.d.toLocaleDateString("ru-RU", o);
-      if (x.time && (x.d.getHours() || x.d.getMinutes())) s += ", " + hm(x.d);
+      const o = { weekday: "short", day: "numeric", month: "long", timeZone: "UTC" }; // the calendar day as written
+      if (x.y !== thisYear) o.year = "numeric";
+      let s = new Date(Date.UTC(x.y, x.mo - 1, x.d)).toLocaleDateString("ru-RU", o);
+      if (x.time && (x.h || x.mi)) s += ", " + hm(x);
       return s;
     }).join("; ");
   }
 
   function stamp(t) {
     if (t == null || t === "") return "";
-    const d = typeof t === "number" ? new Date(t) : new Date(t);
-    if (isNaN(d)) return "";
-    return ymd(d) === ymd(new Date()) ? hm(d) : dm(d) + " " + hm(d);
+    const w = typeof t === "number" ? wall(t) : parseIso(t);
+    if (!w) return "";
+    return w.ymd === today() ? hm(w) : dm(w) + " " + hm(w);
   }
 
   /* ---------------- roles / steps ---------------- */
@@ -260,19 +312,24 @@
     return { name: "list" };
   }
 
-  function setStatus(state, err, retry) {
+  // at: «данные на …» shown while nothing else is
+  function setStatus(state, err, retry, at) {
     statusEl.innerHTML = "";
     statusEl.className = "status";
     if (state === "loading") { statusEl.textContent = "обновляется…"; return; }
     if (state === "error" && err !== "invalid" && err !== "notfound") {
       statusEl.className = "status err";
-      statusEl.innerHTML = esc(errText(err)) + ' <a href="#" data-retry>Повторить</a>';
+      statusEl.innerHTML = esc(errText(err) + " Данные могут быть устаревшими.") + ' <a href="#" data-retry>Повторить</a>';
       statusEl.querySelector("[data-retry]").addEventListener("click", ev => { ev.preventDefault(); retry(); });
+      return;
     }
+    statusEl.textContent = [notice, at ? "данные на " + at : ""].filter(Boolean).join(" ");
   }
 
-  const errText = k => k === "net" ? "Нет связи с сервером. Данные могут быть устаревшими."
-    : "Сервер ответил ошибкой. Данные могут быть устаревшими.";
+  const errText = k => k === "net" ? "Нет связи с сервером."
+    : k === "html" ? "Сервер ответил не так, повторите."
+    : k === "read" ? "Не удалось прочитать документ, повторите."
+    : "Сервер ответил ошибкой.";
 
   function message(html) {
     app.innerHTML = '<div class="msg">' + html + "</div>";
@@ -301,7 +358,7 @@
   // Shown when there's no cached data yet: loading or a retryable error.
   function noData(state, err, retry) {
     if (state === "error") {
-      app.innerHTML = '<div class="msg">' + esc(err === "net" ? "Нет связи с сервером." : "Сервер ответил ошибкой.") +
+      app.innerHTML = '<div class="msg">' + esc(errText(err)) +
         ' <a href="#" data-retry>Повторить</a></div>';
       app.querySelector("[data-retry]").addEventListener("click", ev => { ev.preventDefault(); retry(); });
     } else message("Загрузка…");
@@ -326,14 +383,15 @@
     app.querySelectorAll("[data-role]").forEach(b => b.addEventListener("click", () => {
       lsSet(LS.role, b.getAttribute("data-role"));
       filter = null;
-      if (location.hash === "#/") render(); else location.hash = "#/";
+      // back where the user was going: «сменить» → the previous screen; a first visit by a deep link → that link
+      if (route().name === "who") location.hash = backHash || "#/"; else render();
     }));
   }
 
   /* List */
   function renderList() {
     if (!data) return noData(listState, listErr, refreshList);
-    setStatus(listState, listErr, refreshList);
+    setStatus(listState, listErr, refreshList, stamp(data.now));
     const role = myRole(), steps = stepsOf(), roles = rolesOf();
     const events = data.events || [];
     const canMine = role && role !== NONE;
@@ -341,7 +399,7 @@
 
     const upcoming = events.filter(e => !isPast(e)).sort((a, b) => firstDay(a) < firstDay(b) ? -1 : firstDay(a) > firstDay(b) ? 1 : 0);
     const past = events.filter(isPast).sort((a, b) => lastDay(a) > lastDay(b) ? -1 : lastDay(a) < lastDay(b) ? 1 : 0);
-    const mine = upcoming.concat(past).filter(e => waitsForMe(e, steps, role));
+    const mine = upcoming.filter(e => waitsForMe(e, steps, role)); // past / archived events wait for nobody
 
     const f = (id, label, n) => '<button class="fbtn' + (filter === id ? " on" : "") + '" data-f="' + id + '">' +
       esc(label) + ' <span class="n">' + n + "</span></button>";
@@ -382,7 +440,7 @@
     const retry = () => fetchCard(d);
     if (!e) {
       if (cardErr[d] === "notfound") return message(back + "<p>Мероприятие не найдено. Откройте его из списка.</p>");
-      if (cardState[d] === "error") return noData("error", cardErr[d], retry);
+      if (cardState[d] === "error") return noData("error", cardErr[d], retry); // «read» = couldn't read, not «not found»
       return message(back + "<p>Загрузка…</p>");
     }
     if (cardErr[d] === "notfound") setStatus(null);
@@ -397,7 +455,7 @@
       const state = st[s.id] || "future";
       const mine = role && role !== NONE && s.who === role;
       let line;
-      if (state === "done") line = '<span class="ok">✓ готово</span>';
+      if (state === "done") line = '<span class="ok">готово</span>';
       else if (state === "wait") {
         const n = s.who ? roles[s.who] : "";
         line = '<span class="wt">ждём' + (n ? ": " + esc(n) : "") + "</span>";
@@ -422,7 +480,7 @@
     let fresh = "";
     if (!e.archived) {
       fresh = fs === "loading" ? '<span class="mute">читаю документ…</span>' : '<a href="#" data-fresh>обновить сейчас</a>';
-      if (fs && fs !== "loading") fresh += ' <span class="err-t">' + (fs === "net" ? "Нет связи с сервером." : "Не удалось прочитать документ.") + "</span>";
+      if (fs && fs !== "loading") fresh += ' <span class="err-t">' + esc(errText(fs === "server" ? "read" : fs)) + "</span>";
     }
     const atParts = [at ? "данные на " + esc(at) : "", fresh].filter(Boolean);
     const atHtml = atParts.length ? '<div class="ev-at">' + atParts.join(" · ") + "</div>" : "";
@@ -442,6 +500,8 @@
 
   function onRoute() {
     const r = route();
+    if (r.name !== "who") backHash = location.hash || "#/";
+    notice = null;
     if (token && !fatal) {
       if (r.name === "event") fetchCard(r.d);
       else if (Date.now() - listAt > LIST_STALE_MS) refreshList();
@@ -450,12 +510,23 @@
     window.scrollTo(0, 0);
   }
 
+  // Back to a tab left open: re-read what is on screen if older than a minute.
+  function wake() {
+    if (document.visibilityState === "hidden" || !token || fatal) return;
+    const r = route();
+    if (r.name === "event") { if (Date.now() - (cardAt[r.d] || 0) > LIST_STALE_MS) fetchCard(r.d); }
+    else if (Date.now() - listAt > LIST_STALE_MS) refreshList();
+  }
+
   function start() {
     token = takeToken();
     window.addEventListener("hashchange", onRoute);
+    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("focus", wake);
+    const r = route();
+    if (r.name !== "who") backHash = location.hash || "#/";
     render();
     if (!token) return;
-    const r = route();
     refreshList();
     if (r.name === "event") fetchCard(r.d);
   }

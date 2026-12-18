@@ -31,8 +31,7 @@ main.wrap { padding-bottom: 48px; }
 /* List */
 /* one cluster → one size (Vlad's rule, WEBAUDIO_STYLE.md): every filter as wide as the widest, never wraps */
 .filters { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; width: max-content; gap: 8px; margin: 8px 0 16px; }
-.fbtn { white-space: nowrap; }
-.fbtn { font-size: 13px; padding: 6px 14px; }
+.fbtn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; padding: 6px 14px; }
 .fbtn .n { color: #9a9aa4; }
 .fbtn.on { background: #f2f2f5; color: #000; }
 .fbtn.on .n { color: #555; }
@@ -89,4 +88,9 @@ main.wrap { padding-bottom: 48px; }
   .r-wait { grid-column: 2 / 4; }
   .ev-cols { grid-template-columns: 1fr; }
   .links { order: -1; }
+}
+/* phone: the filters fill the width in equal columns (still one size, one line) */
+@media (max-width: 480px) {
+  .filters { width: 100%; gap: 6px; }
+  .fbtn { padding: 6px 4px; font-size: 12px; }
 }
