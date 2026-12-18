@@ -11,6 +11,11 @@
   const LS = { t: "cab_t", role: "cab_role", list: "cab_list" };
   const NONE = "none";
   const WHO_ROLES = ["ROLE_TEXTS", "ROLE_SMM_PHOTO", "ROLE_DESIGN", "ROLE_APPROVE", "ROLE_MEDIATORS"]; // no translator: Vlad 18.12 — the translator only gets a link to the table, no cabinet
+  // Vlad 18.12: the two organising departments instead of one «Организатор». They take the ROLE_ORGANISER steps of
+  // events whose ORG 4а «Мероприятие относится к» (row.dept) is theirs — or unknown ('' / 'other'): then both see it.
+  const DEPTS = { DEPT_EDU: "edu", DEPT_ART: "art" };
+  const DEPT_NAMES = { edu: "Образовательный отдел", art: "Арт отдел" };
+  const ORGANISER = "ROLE_ORGANISER";
   const SEGMENTS = [
     { name: "Заявка", steps: ["form", "org", "work"] },
     { name: "Тексты", steps: ["txtSite", "txtSoc", "photo", "design", "ruOk", "transl"] },
@@ -259,32 +264,51 @@
 
   /* ---------------- roles / steps ---------------- */
 
-  // a role no longer offered (e.g. the translator, removed 18.12) → ask «Кто вы?» again
-  const myRole = () => { const r = lsGet(LS.role); return r && (WHO_ROLES.indexOf(r) >= 0 || r === "ROLE_ORGANISER" || r === NONE) ? r : null; };
+  // a role no longer offered (the translator, the single «Организатор» — removed 18.12) → ask «Кто вы?» again
+  const myRole = () => { const r = lsGet(LS.role); return r && (WHO_ROLES.indexOf(r) >= 0 || DEPTS[r] || r === NONE) ? r : null; };
   const rolesOf = res => (res && res.roles) || (data && data.roles) || {};
   const titlesOf = res => (res && res.roleTitles) || (data && data.roleTitles) || {};
   const stepsOf = res => (res && res.steps) || (data && data.steps) || [];
 
   function roleName(key, roles) {
     if (key === NONE) return "только просмотр";
-    if (key === "ROLE_ORGANISER") return "Организатор";
+    if (DEPTS[key]) return DEPT_NAMES[DEPTS[key]];
     return roles[key] || "";
   }
 
-  function waitNames(e, steps, roles) {
+  // the event's department as text: «Образовательный отдел» / «Арт отдел» / the «Другое» text; '' = unknown
+  function deptName(e) {
+    if (DEPT_NAMES[e.dept]) return DEPT_NAMES[e.dept];
+    return e.dept === "other" ? e.deptText || "Другое" : "";
+  }
+
+  // who a step waits for, by name: the organiser steps name the event's department when it is known
+  function whoName(who, e, roles) {
+    if (!who) return "";
+    return (who === ORGANISER && deptName(e)) || roles[who] || "";
+  }
+
+  // only: step ids to look at (a stage of the track); all steps when not given
+  function waitNames(e, steps, roles, only) {
     const st = e.st || {}, out = [];
     steps.forEach(s => {
-      if (st[s.id] !== "wait" || !s.who) return;
-      const n = roles[s.who];
+      if (st[s.id] !== "wait" || !s.who || (only && only.indexOf(s.id) < 0)) return;
+      const n = whoName(s.who, e, roles);
       if (n && out.indexOf(n) < 0) out.push(n);
     });
     return out;
   }
 
+  // is step s of event e mine? A department: the organiser steps of its own events and of those with no / other dept.
+  function isMine(s, e, role) {
+    if (!role || role === NONE || !s.who) return false;
+    if (DEPTS[role]) return s.who === ORGANISER && (e.dept === DEPTS[role] || !e.dept || e.dept === "other");
+    return s.who === role;
+  }
+
   function waitsForMe(e, steps, role) {
-    if (!role || role === NONE) return false;
     const st = e.st || {};
-    return steps.some(s => s.who === role && st[s.id] === "wait");
+    return steps.some(s => st[s.id] === "wait" && isMine(s, e, role));
   }
 
   function segState(seg, e) {
@@ -300,10 +324,9 @@
     if (state === "skip") return seg.name + ": не нужно";
     if (state === "done") return seg.name + ": готово";
     if (state === "future") return seg.name + ": ещё рано";
-    const names = waitNames({ st: pick(e.st, seg.steps) }, steps, roles);
+    const names = waitNames(e, steps, roles, seg.steps);
     return seg.name + ": ждём" + (names.length ? " " + names.join(", ") : "");
   }
-  function pick(o, keys) { const r = {}; keys.forEach(k => { if (o && k in o) r[k] = o[k]; }); return r; }
 
   /* ---------------- render ---------------- */
 
@@ -371,10 +394,10 @@
     if (!data) return noData(listState, listErr, refreshList);
     setStatus(listState, listErr, refreshList);
     const roles = rolesOf(), titles = titlesOf(), cur = myRole();
-    const keys = WHO_ROLES.concat(["ROLE_ORGANISER", NONE]);
+    const keys = WHO_ROLES.concat(Object.keys(DEPTS), [NONE]); // 8 blocks, 4 × 2 (Vlad 18.12)
     const btn = k => {
-      const name = k === NONE ? "Открыть для просмотра" : k === "ROLE_ORGANISER" ? "Организатор" : cap(roles[k] || k);
-      const t = k === NONE ? "" : titles[k] || "";
+      const name = k === NONE ? "Открыть для просмотра" : DEPTS[k] ? DEPT_NAMES[DEPTS[k]] : cap(roles[k] || k);
+      const t = k === NONE || DEPTS[k] ? "" : titles[k] || "";
       return '<button class="btn who-btn' + (k === cur ? " on" : "") + '" data-role="' + esc(k) + '">' +
         '<span class="who-name">' + esc(name) + "</span>" +
         (t ? '<span class="who-title">' + esc(t) + "</span>" : "") + "</button>";
@@ -427,14 +450,17 @@
       const s = e.fin ? "done" : segState(seg, e);
       // the stage that waits carries the names of whom we wait for (shown under it)
       return '<i class="seg ' + s + '" title="' + esc(segTip(seg, s, e, steps, roles)) + '"><span>' + esc(seg.name) + "</span>" +
-        (s === "wait" ? "<em>" + waitNames({ st: pick(e.st, seg.steps) }, steps, roles).map(esc).join(", ") + "</em>" : "") + "</i>";
+        (s === "wait" ? "<em>" + waitNames(e, steps, roles, seg.steps).map(esc).join(", ") + "</em>" : "") + "</i>";
     }).join("");
-    const names = waitNames(e, steps, roles), meName = roles[myRole()] || "";
-    const nameHtml = n => n === meName ? '<b class="me-n">' + esc(n) + "</b>" : esc(n);
+    const role = myRole();
+    const names = waitNames(e, steps, roles);
+    // my name in «ждём»: whatever name my waiting steps carry (a department: its own, or «отдел-организатор» if unknown)
+    const meNames = steps.filter(s => (e.st || {})[s.id] === "wait" && isMine(s, e, role)).map(s => whoName(s.who, e, roles));
+    const nameHtml = n => meNames.indexOf(n) >= 0 ? '<b class="me-n">' + esc(n) + "</b>" : esc(n);
     const waitHtml = e.fin ? '<span class="r-wait fin">всё готово</span>'
       : '<span class="r-wait">' + (names.length ? '<span class="w-l">ждём: </span>' + names.map(nameHtml).join(", ") : "") + "</span>";
-    const mineCls = !e.fin && !isPast(e) && waitsForMe(e, steps, myRole()) ? " mine" : "";
-    const mySteps = mineCls ? steps.filter(s => s.who === myRole() && (e.st || {})[s.id] === "wait").map(s => s.title) : [];
+    const mineCls = !e.fin && !isPast(e) && waitsForMe(e, steps, role) ? " mine" : "";
+    const mySteps = mineCls ? steps.filter(s => isMine(s, e, role) && (e.st || {})[s.id] === "wait").map(s => s.title) : [];
     const myHtml = mySteps.length ? '<span class="r-my">ваш шаг: ' + esc(mySteps.join(", ")) + "</span>" : "";
     return '<a class="row' + mineCls + '" href="#/e/' + encodeURIComponent(e.d) + '">' +
       '<span class="r-date">' + esc(rowDate(e)) + "</span>" +
@@ -460,16 +486,16 @@
 
     const steps = stepsOf(res), roles = rolesOf(res), role = myRole();
     const st = e.st || {}, why = (res && e.why) || {};
-    const meta = [longDates(e), e.venue, e.free ? "бесплатное" : "платное"].filter(Boolean).map(esc).join(" · ");
+    const meta = [longDates(e), e.venue, deptName(e), e.free ? "бесплатное" : "платное"].filter(Boolean).map(esc).join(" · ");
     const at = stamp(e.t);
 
     const stepsLi = steps.map(s => {
       const state = st[s.id] || "future";
-      const mine = role && role !== NONE && s.who === role;
+      const mine = isMine(s, e, role);
       let line;
       if (state === "done") line = '<span class="ok">готово</span>';
       else if (state === "wait") {
-        const n = s.who ? roles[s.who] : "";
+        const n = whoName(s.who, e, roles);
         line = '<span class="wt">ждём' + (n ? ": " + esc(n) : "") + "</span>";
         const w = why[s.id] || [];
         if (w.length) line += '<ul class="why">' + w.map(x => "<li>" + esc(x) + "</li>").join("") + "</ul>";
@@ -488,7 +514,7 @@
     }).join("");
 
     // «Ваш шаг»: what waits for the chosen person, first and large
-    const myWait = role && role !== NONE && !e.archived ? steps.filter(s => s.who === role && st[s.id] === "wait") : [];
+    const myWait = !e.archived ? steps.filter(s => isMine(s, e, role) && st[s.id] === "wait") : [];
     const mineHtml = myWait.length ? '<div class="ev-mine"><div class="m-label">Ваш шаг</div>' + myWait.map(s =>
       '<div class="m-step"><div class="m-title">' + esc(s.title) + "</div>" +
       ((why[s.id] || []).length ? '<ul class="m-why">' + why[s.id].map(x => "<li>" + esc(x) + "</li>").join("") + "</ul>" : "") + "</div>").join("") + "</div>" : "";
