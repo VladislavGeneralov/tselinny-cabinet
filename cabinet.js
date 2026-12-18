@@ -10,7 +10,7 @@
   const MOCK = /[?&]mock=1(&|$)/.test(location.search);
   const LS = { t: "cab_t", role: "cab_role", list: "cab_list" };
   const NONE = "none";
-  const WHO_ROLES = ["ROLE_TEXTS", "ROLE_SMM_PHOTO", "ROLE_DESIGN", "ROLE_APPROVE", "ROLE_MEDIATORS", "ROLE_TRANSLATOR"];
+  const WHO_ROLES = ["ROLE_TEXTS", "ROLE_SMM_PHOTO", "ROLE_DESIGN", "ROLE_APPROVE", "ROLE_MEDIATORS"]; // no translator: Vlad 18.12 — the translator only gets a link to the table, no cabinet
   const SEGMENTS = [
     { name: "Заявка", steps: ["form", "org", "work"] },
     { name: "Тексты", steps: ["txtSite", "txtSoc", "photo", "design", "ruOk", "transl"] },
@@ -259,7 +259,8 @@
 
   /* ---------------- roles / steps ---------------- */
 
-  const myRole = () => lsGet(LS.role);
+  // a role no longer offered (e.g. the translator, removed 18.12) → ask «Кто вы?» again
+  const myRole = () => { const r = lsGet(LS.role); return r && (WHO_ROLES.indexOf(r) >= 0 || r === "ROLE_ORGANISER" || r === NONE) ? r : null; };
   const rolesOf = res => (res && res.roles) || (data && data.roles) || {};
   const titlesOf = res => (res && res.roleTitles) || (data && data.roleTitles) || {};
   const stepsOf = res => (res && res.steps) || (data && data.steps) || [];

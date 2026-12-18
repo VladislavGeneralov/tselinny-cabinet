@@ -5,7 +5,7 @@
 
   const ROLES = {
     ROLE_TEXTS: "Тёма", ROLE_SMM_PHOTO: "Айсулу", ROLE_DESIGN: "Жоодар", ROLE_APPROVE: "Айгерим",
-    ROLE_MEDIATORS: "Крис и Акния", ROLE_TRANSLATOR: "переводчик", ROLE_ORGANISER: "отдел-организатор", ROLE_SPEAKER: "спикер",
+    ROLE_MEDIATORS: "Крис / Акния", ROLE_TRANSLATOR: "переводчик", ROLE_ORGANISER: "отдел-организатор", ROLE_SPEAKER: "спикер",
   };
   const ROLE_TITLES = {
     ROLE_TEXTS: "контент-менеджерка", ROLE_SMM_PHOTO: "СММ-менеджерка", ROLE_DESIGN: "арт-директор",
