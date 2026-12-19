@@ -147,6 +147,29 @@ html, body { font-size: 15px; line-height: 24px; }
 /* one cluster → one size (Vlad's rule, WEBAUDIO_STYLE.md): filters equal width, one line; a long label is cut, never wraps */
 .fbtn { overflow: hidden; text-overflow: ellipsis; }
 
+/* ---- stage 2: doc buttons (Vlad 18.12). One main (white) button per screen — the action of «Ваш шаг»; every other
+   action is a secondary black button under its stage. A cluster: same size, one line, never wraps. Blocked = grey,
+   the reason under it. «Выполняется…» on the button itself; the answer as a line under the cluster. ---- */
+.acts { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.acts-main { width: max-content; max-width: 100%; margin-top: 16px; }
+.btn.act { height: 40px; padding: 0 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.btn.act:disabled { cursor: default; }
+.btn.act.blocked:disabled, .btn.main.blocked:disabled { background: var(--field); color: var(--dim); border-color: var(--line); }
+.g-acts { padding: 0 16px 16px; }
+.g-acts .acts { grid-auto-flow: row; grid-auto-columns: auto; }
+.g-acts .btn.act { width: 100%; height: 32px; padding: 0 8px; font-size: 13px; }
+.a-why { margin-top: 8px; font-size: 12px; line-height: 16px; color: var(--dim); }
+.a-res { margin-top: 8px; font-size: 13px; line-height: 20px; color: var(--ink); }
+.ev-mine .a-why, .ev-mine .a-res { font-size: 15px; line-height: 24px; }
+.ev-mine .m-label + .a-res { margin-top: 4px; }
+.a-res.err-r { color: var(--err); }
+.a-res ul { margin: 4px 0 0; padding: 0 0 0 16px; }
+.a-more { color: var(--dim); }
+.a-links { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 4px; }
+.linkbtn { background: none; border: 0; padding: 0; font: inherit; font-size: 13px; color: var(--dim); text-decoration: underline; cursor: pointer; white-space: nowrap; }
+.linkbtn:hover { color: var(--ink); }
+.linkbtn:disabled { text-decoration: none; cursor: default; }
+
 @media (max-width: 760px) {
   .brand span { display: none; }
   .who { grid-template-columns: 1fr 1fr; }
@@ -159,6 +182,7 @@ html, body { font-size: 15px; line-height: 24px; }
   .ev-title { font-size: 22px; line-height: 28px; }
   .ev-head { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .ev-act .btn { width: 100%; }
+  .acts-main { width: 100%; }
   .ev-mine { padding: 16px 16px 16px 13px; }
   .m-title { font-size: 20px; line-height: 28px; }
   .links ul { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 16px; }

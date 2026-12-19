@@ -1,4 +1,5 @@
 // Fake server for local preview: cabinet/?mock=1#t=mock  (t=bad → «ссылка больше не работает»).
+// Also fakes the LIVE web app's «act» (stage 2 doc buttons).
 // Same answers as the cabList / cabCard contract; states computed like progressStates_ in progress.gs.
 (() => {
   "use strict";
@@ -85,31 +86,95 @@
     };
   }
 
+  // stage 2: the doc buttons — the same list and rule as cabActs_ in cabinet/gas/cabinet.gs
+  const ACTS = [
+    { a: "orgToWork", title: "Запустить в работу", step: "work", need: ["org"] },
+    { a: "ruOk", title: "Утвердить русские тексты", step: "ruOk", need: ["txtSite", "txtSoc"] },
+    { a: "inWork", title: "Утвердить к публикации", step: "approved", need: ["work", "check"] },
+    { a: "docx_yandex", title: "Скачать docx Яндекса", step: "sentYK", need: ["tpl"], paid: true },
+    { a: "docx_kino", title: "Скачать docx kino.kz", step: "sentYK", need: ["tpl"], paid: true },
+    { a: "docx_site", title: "Скачать docx сайта", step: "sentSite", need: ["tpl"] },
+  ];
+  function acts(st, free) {
+    const byId = {}, memo = {};
+    STEPS.forEach(s => { byId[s.id] = s; });
+    const holders = id => {
+      if (memo[id]) return memo[id];
+      const s = byId[id], state = st[id];
+      let out = [];
+      if (!s || state === "done" || state === "skip") out = [];
+      else if (s.who && state === "wait") out = [id];
+      else {
+        s.after.forEach(x => holders(x).forEach(h => { if (out.indexOf(h) < 0) out.push(h); }));
+        if (!out.length && s.who) out = [id];
+      }
+      return (memo[id] = out);
+    };
+    return ACTS.filter(x => !(x.paid && free)).map(x => {
+      const needs = [];
+      x.need.forEach(id => holders(id).forEach(h => { if (needs.indexOf(h) < 0) needs.push(h); }));
+      return { a: x.a, title: x.title, step: x.step, state: needs.length ? "blocked" : st[x.step] === "done" ? "done" : "ready", needs };
+    });
+  }
+
   function card(e, i) {
     const r = row(e, i);
     const base = "https://drive.google.com/drive/folders/" + e.d;
-    const ev = Object.assign(r, { workUrl: r.docUrl + "#heading=work", folderUrl: base, photosUrl: base + "-photo" });
+    const ev = Object.assign(r, { workUrl: r.docUrl + "#heading=work", folderUrl: base, photosUrl: base + "-photo", acts: [] });
     if (!e.archived) {
       ev.why = e.why || {};
       ev.orgUrl = "../org.html?d=" + e.d + "&k=mock";
       ev.buyUrl = "../buy.html?d=" + e.d + "&k=mock";
       ev.orgDone = !!e.orgDone;
+      ev.k = "mock";
+      ev.acts = acts(r.st, r.free);
     }
     return ev;
   }
 
+  // the LIVE server's «act» (apps-script/buttons.gs handleAct_): a scripted block for «Кайрат», the rest succeed
+  const ACT_OK = {
+    orgToWork: () => "Запущено в работу. Письмо «В работе» отправлено.",
+    ruOk: () => "Тексты на русском языке утверждены — можно отдавать на перевод.",
+    inWork: e => "Тексты утверждены к публикации. Шаблон сайта заполнен" + (e.free ? "; мероприятие бесплатное — Яндекс и kino.kz не заполняются." : ", шаблоны Яндекса и kino.kz заполнены.") + " TECH обновлён.",
+  };
+  const DOCX = { docx_yandex: "ЯНДЕКС", docx_kino: "КИНО.КЗ", docx_site: "САЙТ" };
+  function act(msg) {
+    const e = EVENTS.find(x => x.d === msg.d);
+    const x = ACTS.find(y => y.a === msg.a);
+    if (!x) return { ok: false, error: "invalid", fields: ["a"], msg: "Такого действия нет.", blockers: [] };
+    if (!e || e.archived || msg.k !== "mock") return { ok: false, error: "invalid", fields: ["k"], msg: "Ссылка неверная или устарела.", blockers: [] };
+    e.acted = true; // the next «обновить» shows exactly this, without the demo step forward
+    if (e.d === "demo-kairat" && x.a === "orgToWork") {
+      return { ok: false, error: "blocked", msg: "Не готово к переносу в WORK — заполните в ORG:",
+        blockers: ["Нет времени в РАСПИСАНИИ: 10.01.2027", "Цена за одно занятие: пусто (вход по билетам)"], links: [] };
+    }
+    if (DOCX[x.a]) {
+      e.dx = Object.assign(e.dx || {}, { [x.a]: 1 });
+      // = sent (live: noteDocxExport_); the site one counts only with the ticket links in (or a free event)
+      if (x.a === "docx_site" ? e.free || e.done.indexOf("links") >= 0 : e.dx.docx_yandex && e.dx.docx_kino) e.done.push(x.step);
+      return { ok: true, msg: "Шаблон готов: «" + DOCX[x.a] + " — " + e.title + ".docx» лежит в папке мероприятия.", lines: [],
+        links: [["Скачать шаблон docx", "#mock-docx"], ["Открыть в Google Drive", "#mock-drive"]] };
+    }
+    if (e.done.indexOf(x.step) < 0) e.done.push(x.step);
+    if (e.why) delete e.why[x.step];
+    return { ok: true, msg: ACT_OK[x.a](e), lines: [], links: [] };
+  }
+
   function answer(msg) {
     const now = Date.now(); // the real server sends ms
+    if (msg && msg.v === 1 && msg.action === "act") return act(msg); // the live web app: no cabinet token, the doc key k
     if (!msg || msg.v !== 1 || !msg.t || msg.t === "bad") return { ok: false, error: "invalid", fields: ["t"] };
     const common = { ok: true, now, roles: ROLES, roleTitles: ROLE_TITLES, steps: STEPS };
     if (msg.action === "cabList") return Object.assign(common, { events: EVENTS.map(row) });
     if (msg.action === "cabCard") {
       const i = EVENTS.findIndex(e => e.d === msg.d);
       if (i < 0) return { ok: false, error: "invalid", fields: ["d"] };
-      if (msg.fresh) {   // «обновить сейчас»: pretend the doc moved one step forward
+      if (msg.fresh) {   // «обновить сейчас»: pretend the doc moved one step forward (not right after a button)
         const e = EVENTS[i], st = states(e.done, e.free);
-        const next = ALL.find(id => st[id] === "wait");
+        const next = e.acted ? null : ALL.find(id => st[id] === "wait");
         if (next) { e.done.push(next); if (e.why) delete e.why[next]; }
+        e.acted = false;
         e.t = Date.now();
       }
       return Object.assign(common, { event: card(EVENTS[i], i) });
@@ -117,7 +182,9 @@
     return { ok: false, error: "unknown action" };
   }
 
+  // act: slow on purpose (3 s for «утвердить тексты», 1.2 s the rest) — the button says «Выполняется…» meanwhile
+  const delay = msg => !msg ? 600 : msg.action === "act" ? (msg.a === "ruOk" ? 3000 : 1200) : msg.fresh ? 2000 : 600;
   window.CAB_MOCK = {
-    post: msg => new Promise(res => setTimeout(() => res(JSON.parse(JSON.stringify(answer(msg)))), msg && msg.fresh ? 2000 : 600)),
+    post: msg => new Promise(res => setTimeout(() => res(JSON.parse(JSON.stringify(answer(msg)))), delay(msg))),
   };
 })();

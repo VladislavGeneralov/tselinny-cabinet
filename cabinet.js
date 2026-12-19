@@ -1,4 +1,6 @@
-// Events cabinet, stage 1: view only (process/PRODUCT_PROPOSAL.md §2Б + Vlad's decisions).
+// Events cabinet, stage 1: view (process/PRODUCT_PROPOSAL.md §2Б + Vlad's decisions); stage 2 (18.12): the doc buttons.
+// A button press goes to the LIVE events web app (LIVE_URL, action «act», PROTOCOL.md) with the card's doc key k —
+// the cabinet's own server stays read-only; after the answer the card is read fresh.
 // Routes: #/ list, #/e/<docId> event, #/who «Кто вы?». Token from #t= / ?t= → localStorage once the server accepts it.
 // Times are Almaty wall clock (UTC+5, no DST since 2024): taken from the ISO text itself, never converted by the browser.
 // Server: same Apps Script web app as buy.js, POST text/plain JSON (no CORS preflight).
@@ -7,6 +9,7 @@
   "use strict";
 
   const WEBAPP_URL = "https://script.google.com/macros/s/AKfycbyNQQql3IH4JsrGUOiVYuXUvz7YsW-dMlB5N-Vh4denDsp-zOJGLCCJSbDzXKqCbWzgbg/exec"; // cabinet Apps Script project (cabinet/gas), NOT the old events web app
+  const LIVE_URL = "https://script.google.com/macros/s/AKfycbyRav8ow-BPFPI6V8MrIQiX0MBx0O_aObw_MBmNUvCNuXPowz78Epwz18eBa9ucahQ/exec"; // the live events web app (= form/buy.js): the doc buttons
   const MOCK = /[?&]mock=1(&|$)/.test(location.search);
   const LS = { t: "cab_t", role: "cab_role", list: "cab_list" };
   const NONE = "none";
@@ -25,6 +28,7 @@
   ];
   const LIST_STALE_MS = 60 * 1000;           // list / card older than this → re-read on return to the tab
   const FETCH_TIMEOUT_MS = 30 * 1000;
+  const ACT_TIMEOUT_MS = 90 * 1000;          // a doc button may wait up to 60 s for the live script lock
   const ALMATY_MS = 5 * 3600 * 1000;
   const KEEP_PAST_DAYS = 365;                  // older past events are not kept in localStorage (the server still has them)
 
@@ -51,6 +55,8 @@
   const cardState = {}, cardErr = {};
   const freshState = {};            // d → 'loading' | error kind | null
   let filter = null;                // 'mine' | 'all' | 'past'
+  const actRun = {};                // d → the action running now (one at a time per event)
+  const actRes = {};                // d → { a, ok, msg, error, blockers, lines, links, after } — the last answer
 
   try { data = JSON.parse(lsGet(LS.list) || "null"); } catch (e) { data = null; }
 
@@ -86,19 +92,19 @@
 
   /* ---------------- server ---------------- */
 
-  async function post(msg) {
+  async function post(msg, url, ms) {
     if (MOCK) return window.CAB_MOCK.post(msg);
     const ctl = typeof AbortController === "function" ? new AbortController() : null;
-    const timer = ctl ? setTimeout(() => ctl.abort(), FETCH_TIMEOUT_MS) : 0;
+    const timer = ctl ? setTimeout(() => ctl.abort(), ms || FETCH_TIMEOUT_MS) : 0;
     let text;
     try {
-      const r = await fetch(WEBAPP_URL, {
+      const r = await fetch(url || WEBAPP_URL, {
         method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(msg),
         signal: ctl ? ctl.signal : undefined
       });
       text = await r.text();
     } catch (e) {
-      throw fail("net"); // no network or 30 s without an answer
+      throw fail("net"); // no network or 30 s (an act: 90 s) without an answer
     } finally {
       clearTimeout(timer);
     }
@@ -173,11 +179,12 @@
   }
 
   // «обновить сейчас»: the server re-reads the doc (4–7 s); old data stays on screen meanwhile.
-  async function freshCard(d) {
+  async function freshCard(d, keepRes, afterAct) {
     if (freshState[d] === "loading" || fatal) return;
+    if (!keepRes) actRes[d] = null;
     freshState[d] = "loading"; render();
     try {
-      const res = await call("cabCard", { d, fresh: true });
+      const res = await call("cabCard", afterAct ? { d, fresh: true, after: "act" } : { d, fresh: true });
       cards[d] = res;
       cardAt[d] = Date.now();
       syncRow(res);
@@ -187,6 +194,25 @@
       onFatal(e);
     }
     render();
+  }
+
+  // A doc button (stage 2): the LIVE web app runs it as the doc link would; then the card is read fresh.
+  async function runAct(d, a, mine) { // mine: pressed in «Ваш шаг» (the answer goes there)
+    const res = cards[d], e = res && res.event;
+    if (actRun[d] || fatal || !e || !e.k) return;
+    actRun[d] = a; actRes[d] = null; render();
+    let r;
+    try {
+      r = await post({ v: 1, action: "act", d, k: e.k, a }, LIVE_URL, ACT_TIMEOUT_MS);
+      if (!r || typeof r !== "object") r = { ok: false, error: "html" };
+    } catch (err) {
+      r = { ok: false, error: err && err.kind ? err.kind : "net" };
+    }
+    actRun[d] = null;
+    actRes[d] = Object.assign({ a, mine: !!mine }, r);
+    render();
+    await freshCard(d, true, true); // after:'act' — read even if «обновить» was pressed < 20 s ago; also after an error: the doc may have changed (a timeout while it still ran)
+    if (actRes[d] && actRes[d].a === a) { actRes[d].after = true; render(); }
   }
 
   // Keep the cached list row in step with a fresher card.
@@ -326,6 +352,78 @@
     if (state === "future") return seg.name + ": ещё рано";
     const names = waitNames(e, steps, roles, seg.steps);
     return seg.name + ": ждём" + (names.length ? " " + names.join(", ") : "");
+  }
+
+  /* ---------------- doc buttons (stage 2) ---------------- */
+
+  const stepById = steps => { const o = {}; steps.forEach(s => { o[s.id] = s; }); return o; };
+
+  // «Ждём: Тексты для сайта (RU) — Тёма; Фото выбраны — Айсулу»
+  function needsText(x, e, steps, roles) {
+    const by = stepById(steps);
+    return (x.needs || []).map(id => {
+      const s = by[id]; if (!s) return "";
+      const n = whoName(s.who, e, roles);
+      return s.title + (n ? " — " + n : "");
+    }).filter(Boolean).join("; ");
+  }
+
+  // After a done action: who is next — the waiting steps right after its step (through the automatic ones).
+  function nextText(stepId, e, steps, roles) {
+    const st = e.st || {}, found = [], seen = {};
+    const walk = id => steps.filter(s => s.after.indexOf(id) >= 0).forEach(s => {
+      if (seen[s.id]) return;
+      seen[s.id] = true;
+      if (st[s.id] === "wait" && s.who) found.push(s);
+      else if (!s.who && st[s.id] === "done") walk(s.id);
+    });
+    walk(stepId);
+    if (!found.length) return e.fin ? "Всё готово." : "";
+    const by = {};
+    found.forEach(s => { const n = whoName(s.who, e, roles) || "—"; (by[n] = by[n] || []).push(s.title); });
+    return "Дальше — " + Object.keys(by).map(n => n + ": " + by[n].join(", ")).join("; ") + ".";
+  }
+
+  function actResHtml(r, x, e, steps, roles) {
+    const links = (r.links || []).map(l => '<a href="' + esc(l[1]) + '" target="_blank" rel="noopener">' + esc(l[0]) + "</a>").join("");
+    const linksHtml = links ? '<div class="a-links">' + links + "</div>" : "";
+    if (r.ok) {
+      const next = r.after ? nextText(x.step, e, steps, roles) : "";
+      const more = (r.lines || []).length ? '<div class="a-more">' + r.lines.map(esc).join("<br>") + "</div>" : "";
+      return '<div class="a-res" role="status">' + esc(r.msg) + (next ? " " + esc(next) : "") + more + linksHtml + "</div>";
+    }
+    let t;
+    if (r.error === "blocked") {
+      const list = r.blockers || [];
+      t = esc(x.title + " пока нельзя.") + (list.length
+        ? " Не хватает:<ul>" + list.map(b => "<li>" + esc(b) + "</li>").join("") + "</ul>" : " " + esc(r.msg || ""));
+    } else if (r.error === "busy") t = esc(r.msg || "Действие уже выполняется — подождите.");
+    else if (r.error === "invalid") t = esc((r.msg || "Ссылка на действие не подошла.") + " Обновите страницу.");
+    else if (r.error === "server") t = esc("Сервер ответил ошибкой" + (r.msg ? ": " + r.msg : "."));
+    else if (r.error === "net") t = esc("Нет ответа за 90 с. Действие могло выполниться — нажмите «Обновить сейчас» через минуту.");
+    else t = esc(errText(r.error));
+    return '<div class="a-res err-r" role="alert">' + t + linksHtml + "</div>";
+  }
+
+  // One cluster of buttons (all the same size, one line); main = the first one is the white main button of the screen.
+  function actsHtml(list, d, e, steps, roles, main) {
+    if (!list.length) return "";
+    const run = actRun[d], res = actRes[d];
+    const btns = list.map((x, i) => {
+      const blocked = x.state === "blocked";
+      const label = run === x.a ? "Выполняется…" : x.title;
+      return '<button class="btn act' + (main && i === 0 ? " main" : "") + (blocked ? " blocked" : "") + '" data-act="' + esc(x.a) + '" title="' + esc(x.title) + '"' +
+        (blocked || run ? " disabled" : "") + ">" + esc(label) + "</button>";
+    }).join("");
+    // the reason next to a grey button; one line for the cluster when every button waits for the same
+    const blocked = list.filter(x => x.state === "blocked");
+    const texts = blocked.map(x => needsText(x, e, steps, roles));
+    const one = blocked.length === list.length && texts.every(t => t === texts[0]);
+    const why = (one ? [""] : blocked.map(x => x.title + ": ")).map((pre, i) =>
+      '<div class="a-why">' + esc(pre + (pre ? "пока нельзя" : "Пока нельзя") + (texts[i] ? ". Ждём: " + texts[i] : ".")) + "</div>").join("");
+    // the answer stands under the button that was pressed: «Ваш шаг» (res.mine) or the stage
+    const mineRes = res && !!res.mine === !!main && list.find(x => x.a === res.a);
+    return '<div class="acts' + (main ? " acts-main" : "") + '">' + btns + "</div>" + why + (mineRes ? actResHtml(res, mineRes, e, steps, roles) : "");
   }
 
   /* ---------------- render ---------------- */
@@ -507,17 +605,32 @@
     // the 15 steps grouped into the same 5 stages as the list's track
     const byId = {}; steps.forEach((s, i) => { byId[s.id] = stepsLi[i]; });
     const gWord = { done: "готово", wait: "ждём", future: "ещё рано", skip: "не нужно" };
+    // stage 2: every doc button, to everyone, under its stage (the card's acts; none for an archived event)
+    const acts = res && !e.archived && e.k && Array.isArray(e.acts) ? e.acts : [];
     const stagesHtml = SEGMENTS.map(seg => {
       const gs = e.fin ? "done" : segState(seg, e);
+      const ga = acts.filter(x => seg.steps.indexOf(x.step) >= 0);
       return '<section class="stage ' + gs + '"><h2 class="g-head"><span class="g-name">' + esc(seg.name) + '</span><span class="g-state">' + gWord[gs] + "</span></h2>" +
-        '<ol class="steps">' + seg.steps.map(id => byId[id] || "").join("") + "</ol></section>";
+        '<ol class="steps">' + seg.steps.map(id => byId[id] || "").join("") + "</ol>" +
+        (ga.length ? '<div class="g-acts">' + actsHtml(ga, d, e, steps, roles, false) + "</div>" : "") + "</section>";
     }).join("");
 
     // «Ваш шаг»: what waits for the chosen person, first and large
     const myWait = !e.archived ? steps.filter(s => isMine(s, e, role) && st[s.id] === "wait") : [];
-    const mineHtml = myWait.length ? '<div class="ev-mine"><div class="m-label">Ваш шаг</div>' + myWait.map(s =>
-      '<div class="m-step"><div class="m-title">' + esc(s.title) + "</div>" +
-      ((why[s.id] || []).length ? '<ul class="m-why">' + why[s.id].map(x => "<li>" + esc(x) + "</li>").join("") + "</ul>" : "") + "</div>").join("") + "</div>" : "";
+    // the action of my step is THE main button of the screen (one per screen: the first step that has one)
+    let mainUsed = false;
+    const mineHtml = myWait.length ? '<div class="ev-mine"><div class="m-label">Ваш шаг</div>' + myWait.map(s => {
+      const own = acts.filter(x => x.step === s.id);
+      const main = own.length && !mainUsed;
+      if (main) mainUsed = true;
+      return '<div class="m-step"><div class="m-title">' + esc(s.title) + "</div>" +
+        ((why[s.id] || []).length ? '<ul class="m-why">' + why[s.id].map(x => "<li>" + esc(x) + "</li>").join("") + "</ul>" : "") +
+        actsHtml(own, d, e, steps, roles, main) + "</div>";
+    }).join("") + "</div>" : "";
+    // my step is done by my own button → «Ваш шаг» is gone; its answer stays where the button was
+    const res0 = actRes[d], x0 = res0 && res0.mine && acts.find(x => x.a === res0.a);
+    const mineBlock = mineHtml || (x0 ? '<div class="ev-mine"><div class="m-label">' + esc(x0.title) + "</div>" +
+      actResHtml(res0, x0, e, steps, roles) + "</div>" : "");
 
     const link = (url, label, extra) => url
       ? '<li><a href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(label) + "</a>" + (extra || "") + "</li>" : "";
@@ -531,8 +644,8 @@
     const fs = freshState[d];
     let fresh = "";
     if (!e.archived) {
-      // the one main button of the screen; while reading, the button itself says so
-      fresh = '<button class="btn main" data-fresh' + (fs === "loading" ? " disabled>Читаю документ…" : ">Обновить сейчас") + "</button>";
+      // the one main button of the screen — unless my step has an action: then that one is, and this is a text link
+      fresh = '<button class="' + (mainUsed ? "linkbtn" : "btn main") + '" data-fresh' + (fs === "loading" ? " disabled>Читаю документ…" : ">Обновить сейчас") + "</button>";
     }
     let atHtml = at ? '<div class="ev-at">данные на ' + esc(at) + "</div>" : "";
     if (!e.archived && fs && fs !== "loading") atHtml += '<div class="ev-at err-t">' + esc(errText(fs === "server" ? "read" : fs)) + "</div>";
@@ -541,11 +654,12 @@
       '<div class="ev-head"><div class="ev-facts"><h1 class="ev-title">' + esc(e.title || "Без названия") + "</h1>" +
       (e.speaker ? '<div class="ev-speaker">' + esc(e.speaker) + "</div>" : "") +
       '<div class="ev-meta">' + meta + "</div>" +
-      atHtml + '</div><div class="ev-act">' + fresh + "</div></div>" + mineHtml +
+      atHtml + '</div><div class="ev-act">' + fresh + "</div></div>" + mineBlock +
       '<div class="ev-cols"><div class="stages">' + stagesHtml + "</div>" +
       '<div class="links"><ul>' + links + "</ul></div></div>";
     const fl = app.querySelector("[data-fresh]");
     if (fl) fl.addEventListener("click", ev => { ev.preventDefault(); freshCard(d); });
+    app.querySelectorAll("[data-act]").forEach(b => b.addEventListener("click", ev => { ev.preventDefault(); runAct(d, b.getAttribute("data-act"), !!b.closest(".ev-mine")); }));
   }
 
   /* ---------------- start ---------------- */
