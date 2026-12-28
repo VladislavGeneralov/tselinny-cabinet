@@ -1,5 +1,7 @@
 // Fake server for local preview: cabinet/?mock=1#t=mock  (t=bad → «ссылка больше не работает»).
-// Also fakes the LIVE web app's «act» (stage 2 doc buttons).
+// Also fakes the LIVE web app's «act» (stage 2 doc buttons) and «workSave» (stage 3 forms): each event has its «document»
+// (doc) and what the card last read (vals); «Мастер-класс по керамике» has a long text typed in the document after the
+// card was read → saving that field answers a conflict. Drive links with an id starting «closed» → closed access warning.
 // Preview switches (review 22.12, for screenshots): &role=ROLE_… — «Кто вы?» answered; &stale=1 — the list's timer pass
 // is 2 h old (daily limit); &fail=card — a card read fails (the red status line); &redraw=0 — act answers redrawn:false.
 // Same answers as the cabList / cabCard contract; states computed like progressStates_ in progress.gs.
@@ -34,6 +36,7 @@
     { id: "sentSite", title: "Шаблон сайта отправлен со ссылками", todo: "Скачать и отправить шаблон сайта со ссылками", who: "ROLE_TEXTS", after: ["links", "tpl"] },
   ];
   const ALL = STEPS.map(s => s.id);
+  const FIELD_STEP = { txtSite: 1, txtSoc: 1, photo: 1, design: 1, links: 1 };
   const upTo = id => ALL.slice(0, ALL.indexOf(id) + 1);
 
   function states(done, free) {
@@ -60,8 +63,8 @@
       done: upTo("sentYK"), why: { links: ["Нет ссылки на kino.kz", "Нет ссылки на Яндекс Афишу"] } },
     { d: "demo-ceramics", title: "Мастер-класс по керамике для детей", speaker: "Дмитрий Ким",
       dates: ["2026-12-27T11:00:00+05:00", "2026-12-28T11:00:00+05:00"], venue: "Atelier", free: true, orgDone: true, dept: "edu",
-      done: ["form", "org", "work", "txtSoc", "photo"],
-      why: { txtSite: ["Нет длинного текста RU", "Короткий текст RU длиннее 300 знаков"], design: ["Нет ссылки на афишу 1080×1350"] } },
+      done: ["form", "org", "work", "photo"],
+      why: { txtSoc: ["Короткий текст для kino.kz и соцсетей (RU)"], txtSite: ["Нет длинного текста RU", "Короткий текст RU длиннее 300 знаков"], design: ["Нет ссылки на афишу 1080×1350"] } },
     { d: "demo-kairat", title: "Кинопоказ «Кайрат» и разговор о казахской новой волне", speaker: "Ержан Сапаров",
       dates: ["2027-01-10T19:30:00+05:00"], venue: "ORTA 3", free: false, orgDone: false, dept: "",
       done: ["form", "org"], why: { work: ["Не заполнено: время у даты 10.01", "Не указана цена билета"] } },
@@ -80,6 +83,33 @@
     { d: "demo-print", title: "Шелкография: печать плакатов", speaker: "Жанна Ахметова",
       dates: ["2026-10-18T12:00:00+05:00", "2026-10-19T12:00:00+05:00"], venue: "Atelier", free: true, archived: true, done: ALL.slice() },
   ];
+
+  // stage 3: WORK values (cabinet/gas cabVals_), consistent with the demo steps
+  const LONG = "Лекция о том, как звучала степь в XX веке: от первых фонографических записей до студий Казахского радио.\n\nПоговорим о собирателях, инструментах и о том, что слышно на старых плёнках.";
+  const drive = id => "https://drive.google.com/file/d/" + id + "/view";
+  function valsFor(e) {
+    const has = id => e.done.indexOf(id) >= 0, v = {};
+    ["title", "longText", "short300", "short500"].forEach(k => ["RU", "EN", "KZ"].forEach(l => { v[k + "." + l] = ""; }));
+    ["sitePhotos", "sitePreview", "yandexPhoto", "designLink", "kinoPosterH", "kinoPosterV", "kinoLink", "yandexLink"].forEach(k => { v[k] = ""; });
+    v.imageWish = "Живые кадры с прошлых встреч, без постановочных портретов.";
+    v.posterWish = "Тёплые цвета, крупное название, без фото спикера.";
+    if (has("txtSite")) Object.assign(v, { "title.RU": e.title, "longText.RU": LONG, "short300.RU": "Лекция о звуке степи: архивные записи, инструменты и голоса XX века." });
+    if (has("txtSoc")) v["short500.RU"] = "Слушаем архивные записи вместе: как звучала степь сто лет назад и что из этого осталось в музыке сегодня.";
+    if (has("transl")) Object.assign(v, { "title.EN": "The sound of the steppe", "longText.EN": "A lecture on how the steppe sounded in the 20th century.",
+      "short300.EN": "Archive recordings, instruments and voices.", "title.KZ": "Дала дыбысы", "longText.KZ": "XX ғасырдағы дала дыбысы туралы дәріс.", "short300.KZ": "Мұрағат жазбалары." });
+    if (has("photo")) Object.assign(v, { sitePhotos: drive("1aPhoto0000000000000001") + "\n" + drive("1aPhoto0000000000000002"), sitePreview: drive("1aPreview00000000000001"), yandexPhoto: e.free ? "" : drive("1aYandex000000000000001") });
+    if (has("design")) Object.assign(v, { designLink: "https://drive.google.com/drive/folders/1aDesign000000000000001",
+      kinoPosterH: e.free ? "" : drive("1aPosterH00000000000001"), kinoPosterV: e.free ? "" : drive("1aPosterV00000000000001") });
+    if (has("links")) Object.assign(v, { kinoLink: "https://kino.kz/event/12345", yandexLink: "https://afisha.yandex.kz/almaty/concert/12345" });
+    return v;
+  }
+  EVENTS.forEach(e => { e.doc = valsFor(e); });
+  { // «керамика»: the site texts are half done — the short one is too long; the long one was typed in the document meanwhile
+    const c = EVENTS.find(e => e.d === "demo-ceramics");
+    Object.assign(c.doc, { "title.RU": c.title, "short300.RU": "Детский мастер-класс по керамике: лепим из глины чашки и фигурки, расписываем их глазурью и узнаём, как работает гончарный круг. Подходит детям от 6 лет, все материалы даём. Приходите в удобной одежде, которую не жалко испачкать, — глина отстирывается, но не сразу. Готовые работы обжигаем и отдаём через неделю." });
+    c.conflictAt = { "longText.RU": "Абзац, который вписали в документ, пока вы писали." };
+  }
+  EVENTS.forEach(e => { e.vals = Object.assign({}, e.doc); if (e.conflictAt) Object.assign(e.doc, e.conflictAt); });
 
   const ago = min => Date.now() - min * 60000;   // server sends t in ms
 
@@ -128,7 +158,8 @@
   function card(e, i) {
     const r = row(e, i);
     const base = "https://drive.google.com/drive/folders/" + e.d;
-    const ev = Object.assign(r, { workUrl: r.docUrl + "#heading=work", rawUrl: r.docUrl + "#heading=raw", folderUrl: base, photosUrl: base + "-photo", acts: [] });
+    const ev = Object.assign(r, { workUrl: r.docUrl + "#heading=work", rawUrl: r.docUrl + "#heading=raw", folderUrl: base, photosUrl: base + "-photo", acts: [],
+      vals: e.archived ? {} : Object.assign({}, e.vals) });
     if (!e.archived) {
       ev.why = e.why || {};
       ev.orgUrl = "../org.html?d=" + e.d + "&k=mock";
@@ -173,9 +204,78 @@
     return out;
   }
 
+  // the LIVE server's «workSave» (apps-script/worksave.gs): same whitelist, «was» conflicts, warnings that never block
+  const TEXT_KEYS = ["title", "longText", "short300", "short500"];
+  const LINK_KEYS = ["sitePhotos", "sitePreview", "yandexPhoto", "designLink", "kinoPosterH", "kinoPosterV", "kinoLink", "yandexLink"];
+  const DRIVE_MAX = { sitePhotos: 3, sitePreview: 1, yandexPhoto: 1, kinoPosterH: 1, kinoPosterV: 1 };
+  const norm = s => String(s == null ? "" : s).replace(/\r\n?|\u000b/g, "\n").split("\n").map(l => l.replace(/\s+$/, "")).join("\n").trim();
+  function warnsOf(key, v) {
+    const out = [];
+    if (!v) return out;
+    if (key === "short300" && v.length > 300) out.push(v.length + " знаков — больше 300.");
+    if (key === "short500" && v.length > 500) out.push(v.length + " знаков — больше 500.");
+    const max = DRIVE_MAX[key];
+    if (max) {
+      const found = (v.match(/(https?:\/\/|www\.)[^\s,;«»"<>]+/g) || []).map(u => u.replace(/[.)\]]+$/, ""));
+      const links = found.length ? found : [v];
+      if (links.length > max) out.push("Не больше " + max + (max === 1 ? " ссылки." : " ссылок."));
+      links.forEach(u => {
+        const m = /\/d\/([-\w]{20,})/.exec(u) || /[?&]id=([-\w]{20,})/.exec(u);
+        if (!m || !/google\.com/.test(u)) out.push("Не ссылка на Google Drive: " + u);
+        else if (/^closed/i.test(m[1])) out.push("Закрыт доступ по ссылке: " + u);
+      });
+    }
+    return out;
+  }
+  // field steps after a save: the live progressFacts_ rules
+  function fieldSteps(e) {
+    const v = e.doc, f = e.free;
+    const siteShort = v["short300.RU"] || (v["short500.RU"] && v["short500.RU"].length <= 300);
+    const ok = {
+      txtSite: !!(v["title.RU"] && v["longText.RU"] && siteShort), txtSoc: !!v["short500.RU"],
+      photo: !!(v.sitePhotos && v.sitePreview && (f || v.yandexPhoto)), design: !!v.designLink, links: !!(v.kinoLink && v.yandexLink),
+    };
+    Object.keys(ok).forEach(id => {
+      const i = e.done.indexOf(id);
+      if (ok[id] && i < 0) e.done.push(id);
+      if (!ok[id] && i >= 0) e.done.splice(i, 1);
+      if (ok[id] && e.why) delete e.why[id];
+    });
+  }
+  function workSave(msg) {
+    const e = EVENTS.find(x => x.d === msg.d);
+    if (!e || e.archived || msg.k !== "mock") return { ok: false, error: "invalid", fields: ["k"], msg: "Ссылка неверная или устарела." };
+    const list = Array.isArray(msg.fields) ? msg.fields : [];
+    if (!list.length) return { ok: false, error: "invalid", fields: ["fields"], msg: "Нечего сохранять." };
+    for (const f of list) {
+      const lang = f.lang || "";
+      if (!((TEXT_KEYS.indexOf(f.key) >= 0 && lang === "RU") || (LINK_KEYS.indexOf(f.key) >= 0 && !lang))) {
+        return { ok: false, error: "invalid", fields: ["fields"], msg: "Это поле из кабинета не меняется: " + f.key + (lang ? " (" + lang + ")" : "") + "." };
+      }
+    }
+    const out = { ok: true, saved: [], conflicts: [], warns: [] };
+    let ru = false;
+    list.forEach(f => {
+      const lang = f.lang || "", fid = f.key + (lang ? "." + lang : ""), val = norm(f.val), now = norm(e.doc[fid]);
+      if (now !== val) {
+        if (now !== norm(f.was)) { out.conflicts.push({ key: f.key, lang, now }); return; }
+        e.doc[fid] = val;
+        if (lang === "RU") ru = true;
+      }
+      out.saved.push({ key: f.key, lang });
+      warnsOf(f.key, val).forEach(m => out.warns.push({ key: f.key, lang, msg: m }));
+    });
+    if (ru && e.done.indexOf("ruOk") >= 0) out.warns.push({ key: "", lang: "", code: "ruOk", msg: "Тексты на русском языке уже утверждены — предупредите Айгерим." });
+    fieldSteps(e);
+    e.acted = true; // the next read shows exactly the document, without the demo step forward
+    out.at = Date.now();
+    return out;
+  }
+
   function answer(msg) {
     const now = Date.now(); // the real server sends ms
     if (msg && msg.v === 1 && msg.action === "act") return act(msg); // the live web app: no cabinet token, the doc key k
+    if (msg && msg.v === 1 && msg.action === "workSave") return workSave(msg);
     if (!msg || msg.v !== 1 || !msg.t || msg.t === "bad") return { ok: false, error: "invalid", fields: ["t"] };
     const common = { ok: true, now, roles: ROLES, roleTitles: ROLE_TITLES, steps: STEPS };
     if (msg.action === "cabList") {
@@ -189,9 +289,11 @@
       if (Q.get("fail") === "card" && !msg.fresh) return { ok: false, error: "read" };
       if (msg.fresh) {   // «обновить сейчас»: pretend the doc moved one step forward (not right after a button)
         const e = EVENTS[i], st = states(e.done, e.free);
-        const next = e.acted ? null : ALL.find(id => st[id] === "wait");
+        // never a step with fields: those turn green only from their values (stage 3)
+        const next = e.acted ? null : ALL.find(id => st[id] === "wait" && !FIELD_STEP[id]);
         if (next) { e.done.push(next); if (e.why) delete e.why[next]; }
         e.acted = false;
+        e.vals = Object.assign({}, e.doc); // a fresh read sees the document as it is
         e.t = Date.now();
       }
       return Object.assign(common, { event: card(EVENTS[i], i) });
@@ -200,7 +302,7 @@
   }
 
   // act: slow on purpose (3 s for «утвердить тексты», 1.2 s the rest) — the button says «Выполняется…» meanwhile
-  const delay = msg => !msg ? 600 : msg.action === "act" ? (msg.a === "ruOk" ? 3000 : 1200) : msg.fresh ? 2000 : 600;
+  const delay = msg => !msg ? 600 : msg.action === "act" ? (msg.a === "ruOk" ? 3000 : 1200) : msg.action === "workSave" ? 1500 : msg.fresh ? 2000 : 600;
   window.CAB_MOCK = {
     post: msg => new Promise(res => setTimeout(() => res(JSON.parse(JSON.stringify(answer(msg)))), delay(msg))),
   };

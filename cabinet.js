@@ -36,18 +36,56 @@
   const FETCH_TIMEOUT_MS = 30 * 1000;
   // a doc button: the live script lock (≤ 60 s) + the action + the redraw (Н3: 90 s was shorter than the server's worst case)
   const ACT_TIMEOUT_MS = 180 * 1000;
-  const ACT_RECHECK_MS = 45 * 1000;          // no answer / connection lost: the action may still be running → read the card again
+  const ACT_RECHECK_MS = 45 * 1000;
+  const PEND_RECHECK_MS = 7 * 1000;          // a card read right after a save may be older than it (the server reads a doc at most once per 5 s)          // no answer / connection lost: the action may still be running → read the card again
   const REDRAW_RECHECK_MS = 90 * 1000;       // act redrawn:false — the live minute timer draws ПРОГРЕСС → read again
   const STALE_DAY_MS = 45 * 60 * 1000;       // the list's timer pass older than this (08–22 Almaty) → red line (Н1)
   const STALE_NIGHT_MS = 90 * 60 * 1000;     // at night the timer works only every ~25 min
   const ALMATY_MS = 5 * 3600 * 1000;
   const KEEP_PAST_DAYS = 365;                  // older past events are not kept in localStorage (the server still has them)
 
+  // Stage 3 (Vlad 28.12): the WORK fields in the cabinet. Saved on the LIVE web app (action «workSave», PROTOCOL.md) with
+  // the card's doc key k; the card brings the values (event.vals, the same wsNorm_ text the server compares «was» with).
+  // Labels = the doc's, so the doc and the cabinet speak alike. one = a single line (Enter does nothing); max = counter;
+  // drive = Google Drive links, at most N; paid = only for a ticketed event.
+  const FIELDS = {
+    "title.RU": { label: "Название", one: true },
+    "longText.RU": { label: "Длинный текст для сайта и Яндекса" },
+    "short300.RU": { label: "Короткий текст для сайта", max: 300 },
+    "short500.RU": { label: "Короткий текст для kino.kz и соцсетей", max: 500 },
+    sitePhotos: { label: "Сайт: фото", hint: "1–3 ссылки на Google Drive, каждая с новой строки", drive: 3, link: true },
+    sitePreview: { label: "Сайт: превью", hint: "1 ссылка на Google Drive", drive: 1, one: true, link: true },
+    yandexPhoto: { label: "Яндекс: фото", hint: "горизонтальное, от 1200×800, без надписей и логотипов", drive: 1, one: true, link: true, paid: true },
+    designLink: { label: "Дизайн: ссылка на файлы", link: true },
+    kinoPosterH: { label: "kino.kz: горизонтальная афиша", hint: "1192×597, ссылка на Google Drive", drive: 1, one: true, link: true, paid: true },
+    kinoPosterV: { label: "kino.kz: вертикальная афиша", hint: "1200×1730, ссылка на Google Drive", drive: 1, one: true, link: true, paid: true },
+    kinoLink: { label: "Ссылка на kino.kz", one: true, link: true },
+    yandexLink: { label: "Ссылка на Яндекс", one: true, link: true },
+  };
+  const TEXT_KEYS = ["title", "longText", "short300", "short500"];
+  const RU4 = TEXT_KEYS.map(k => k + ".RU");
+  // the fields of a step. Form steps are filled in «Ваш шаг» and shown under the step (with «Изменить») to everyone else;
+  // mineOnly = shown only in «Ваш шаг» (Айгерим reads the texts above «Утвердить»); ro = read only (EN / KZ until TRANSLATE)
+  const GROUPS = {
+    txtSite: { fields: ["title.RU", "longText.RU", "short300.RU"] },
+    txtSoc: { fields: ["short500.RU"] },
+    photo: { fields: ["sitePhotos", "sitePreview", "yandexPhoto"], wish: "imageWish" },
+    design: { fields: ["designLink", "kinoPosterH", "kinoPosterV"], wish: "posterWish" },
+    links: { fields: ["kinoLink", "yandexLink"] },
+    transl: { fields: [].concat(...["EN", "KZ"].map(l => TEXT_KEYS.map(k => k + "." + l))), ro: true },
+    ruOk: { fields: RU4, mineOnly: true },
+    approved: { fields: RU4, mineOnly: true, langs: ["RU", "EN", "KZ"] },
+  };
+  const LS_DRAFT = "cab_draft_";             // + docId → { fid: { val, was } } until the doc holds it
+  const LINK_RE = /(https?:\/\/|www\.)[^\s,;«»"<>]+/g; // = readWork_ in the live system
+
   const $ = s => document.querySelector(s);
   const app = $("#app"), meEl = $("#me"), statusEl = $("#status");
 
   const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
   const lsSet = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) { /* private mode */ } };
+  const ssGet = k => { try { return sessionStorage.getItem(k); } catch (e) { return null; } };
+  const ssSet = (k, v) => { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch (e) { /* private mode */ } };
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const pad = n => String(n).padStart(2, "0");
   const cap = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
@@ -72,6 +110,20 @@
   const away = {};                  // d → a link of this card was opened (doc, organiser page…): read fresh on return (У3)
   const stageOpen = {};             // d + ':' + stage index → a folded stage opened on the phone (У10)
   const recheck = {};               // d → timer of a later re-read after a button
+  // stage 3: the fields
+  const drafts = {};                // d → { fid: { val, was } } (also in localStorage): what was typed and the doc value it replaces
+  const pend = {};                  // d → { fid: { val, at } } the doc value after a save, until a card read after `at` comes
+  const fWarn = {};                 // d → { fid: [text] } the live server's warnings from the last save of the field
+  const editOpen = {};              // d + ':' + group → opened with «Изменить»
+  const saveRun = {};               // d → the group being saved
+  const saveRes = {};               // d → { gid, ok, … } the last save answer
+  const keepMine = {};              // d → { stepId: true } form steps shown in «Ваш шаг»: they stay there once done (this visit)
+  const formFids = {};              // d + ':' + group → the fields that form shows (what «Сохранить» sends)
+  const pendTry = {};               // d → re-reads asked for while the card is older than a save
+  let deferRender = false;          // a render skipped while a field was focused (patched in place): done on blur
+  let flushT = 0, ptrDown = false;
+  try { Object.assign(pend, JSON.parse(ssGet("cab_pend") || "{}") || {}); } catch (e) { /* bad JSON: start empty */ }
+  const savePend = () => { Object.keys(pend).forEach(d => { if (!Object.keys(pend[d] || {}).length) delete pend[d]; }); ssSet("cab_pend", Object.keys(pend).length ? JSON.stringify(pend) : null); };
 
   try { data = JSON.parse(lsGet(LS.list) || "null"); } catch (e) { data = null; }
 
@@ -187,7 +239,17 @@
     cards[d] = res;
     cardAt[d] = Date.now();
     syncRow(res);
+    pendCheck(d);
     return true;
+  }
+  // a save is newer than the card on screen (the card was read before it landed): read again a bit later, up to 3 times
+  function pendCheck(d) {
+    const e = cards[d] && cards[d].event, P = pend[d];
+    if (!e || !P || recheck[d]) return;
+    if (!Object.keys(P).some(f => P[f].at > (e.t || 0))) { pendTry[d] = 0; return; }
+    if ((pendTry[d] || 0) >= 3) return;
+    pendTry[d] = (pendTry[d] || 0) + 1;
+    readLater(d, PEND_RECHECK_MS);
   }
 
   async function fetchCard(d) {
@@ -445,7 +507,7 @@
     [/в РАСПИСАНИИ/g, "в расписании заявки"],
     [/РАСПИСАНИ([ЕИЯ])/g, "расписани$1"],
     [/TECH обновлён/g, "данные для техотдела обновлены"],
-    [/в WORK \(RU\)/g, "в русских текстах"],
+    [/в WORK \(RU\)/g, "в текстах на русском языке"],
     [/в WORK/g, "в «Тексты и картинки»"],
     [/в ORG/g, "в заявке"],
   ];
@@ -491,6 +553,7 @@
 
   // the note under a button: blocked → why; done → pressing again is only for a change (У6)
   function actNote(x, e, steps, roles) {
+    if (x.dirty) return "сначала сохраните правки текстов.";
     if (x.state === "blocked") { const n = needsText(x, e, steps, roles); return "пока нельзя" + (n ? ". Ждём: " + n : "."); }
     if (x.state === "done") return /^docx_/.test(x.a) ? "уже скачано." : "уже сделано.";
     return "";
@@ -500,6 +563,9 @@
   // inMine = the cluster stands in «Ваш шаг» (its answer is shown there).
   function actsHtml(list, d, e, steps, roles, main, inMine) {
     if (!list.length) return "";
+    // stage 3: approving while texts are typed but not saved would approve the old ones
+    const unsaved = RU4.some(f => isDirty(d, f));
+    list = list.map(x => unsaved && (x.a === "ruOk" || x.a === "inWork") && x.state !== "blocked" ? Object.assign({}, x, { state: "blocked", dirty: true }) : x);
     const run = actRun[d], res = actRes[d];
     const btns = list.map((x, i) => {
       const blocked = x.state === "blocked";
@@ -514,7 +580,8 @@
       .filter(Boolean).map(t => '<div class="a-why">' + esc(t) + "</div>").join("");
     // the answer stands under the button that was pressed: «Ваш шаг» (res.mine) or the stage
     const mineRes = res && !!res.mine === !!inMine && list.find(x => x.a === res.a);
-    return '<div class="acts' + (inMine ? " acts-main" : "") + '">' + btns + "</div>" + why + (mineRes ? actResHtml(res, mineRes, e, steps, roles) : "");
+    return '<div class="lv" data-live="a-' + (inMine ? "m-" : "s-") + esc(list.map(x => x.a).join(".")) + '"><div class="acts' + (inMine ? " acts-main" : "") + '">' + btns + "</div>" + why +
+      (mineRes ? actResHtml(res, mineRes, e, steps, roles) : "") + "</div>";
   }
 
   // У1: a step without a doc button still says where to do it — its page / tab as the button of «Ваш шаг»
@@ -530,6 +597,339 @@
     if (!l) return null;
     if (e[l[0]]) return [l[1], e[l[0]]];
     return s.id === "photo" && e.workUrl ? ["Открыть «Тексты и картинки»", e.workUrl] : null;
+  }
+
+  /* ---------------- WORK fields (stage 3) ---------------- */
+
+  // = wsNorm_ (apps-script/fields.gs): what the card holds and what the live server compares «was» with
+  const norm = s => String(s == null ? "" : s).replace(/\r\n?|\u000b/g, "\n").split("\n").map(l => l.replace(/\s+$/, "")).join("\n").trim();
+
+  function draftsOf(d) {
+    if (!drafts[d]) {
+      try { drafts[d] = JSON.parse(lsGet(LS_DRAFT + d) || "{}") || {}; } catch (e) { drafts[d] = {}; }
+      if (typeof drafts[d] !== "object" || Array.isArray(drafts[d])) drafts[d] = {};
+    }
+    return drafts[d];
+  }
+  function saveDrafts(d) { const o = draftsOf(d); lsSet(LS_DRAFT + d, Object.keys(o).length ? JSON.stringify(o) : null); }
+
+  // the doc's value: the card's, or what a save just put there (until a card read after the save comes)
+  function curVal(d, e, fid) {
+    const p = pend[d] && pend[d][fid];
+    if (p) { if ((e.t || 0) < p.at) return p.val; delete pend[d][fid]; savePend(); }
+    const v = e.vals && e.vals[fid];
+    return v == null ? "" : String(v);
+  }
+  const hasField = (e, fid) => !!e.vals && e.vals[fid] != null;
+  const isDirty = (d, fid) => { const dr = draftsOf(d)[fid]; return !!dr && norm(dr.val) !== dr.was; };
+  // the doc holds neither what I started from nor what I typed → someone changed it meanwhile (the doc value, else null)
+  function conflictOf(d, e, fid) {
+    const dr = draftsOf(d)[fid];
+    if (!dr) return null;
+    const cur = curVal(d, e, fid);
+    return cur !== dr.was && cur !== norm(dr.val) ? cur : null;
+  }
+  // drafts the doc already holds (saved, or typed the same in the doc) or that change nothing are dropped
+  // the field being typed in (its raw value stays as typed: a trailing space / Enter is not eaten)
+  function focusedField() {
+    const a = document.activeElement;
+    return a && a.tagName === "TEXTAREA" && a.hasAttribute("data-fid") && app.contains(a) ? a : null;
+  }
+  function tidyDrafts(d, e) {
+    const o = draftsOf(d), ft = focusedField(), skip = ft && ft.getAttribute("data-d") === d ? ft.getAttribute("data-fid") : null;
+    let n = 0;
+    Object.keys(o).forEach(fid => {
+      const dr = o[fid];
+      if (fid === skip && dr && typeof dr.was === "string") return;
+      if (!dr || typeof dr.was !== "string" || norm(dr.val) === dr.was || (hasField(e, fid) && curVal(d, e, fid) === norm(dr.val))) { delete o[fid]; n++; }
+    });
+    if (n) saveDrafts(d);
+  }
+  const groupFids = (gid, e) => (GROUPS[gid] ? GROUPS[gid].fields : []).filter(f => hasField(e, f) && !(FIELDS[f] && FIELDS[f].paid && e.free));
+  const labelOf = fid => { const p = fid.split("."); return (FIELDS[p[0] + (p[1] ? ".RU" : "")] || { label: fid }).label; };
+  const fidOf = x => x.key + (x.lang ? "." + x.lang : "");
+
+  // what the live server will warn about too (apps-script/worksave.gs wsWarns_, the same words); never blocks saving
+  function clientWarns(fid, val) {
+    const F = FIELDS[fid] || {}, v = norm(val), out = [];
+    if (!v) return out;
+    if (F.max && v.length > F.max) out.push(v.length + " знаков — больше " + F.max + ".");
+    if (F.drive) {
+      const found = (v.match(LINK_RE) || []).map(u => u.replace(/[.)\]]+$/, ""));
+      const links = found.length ? found : [v];
+      if (links.length > F.drive) out.push("Не больше " + F.drive + (F.drive === 1 ? " ссылки." : " ссылок."));
+      links.forEach(u => { if (!/google\.com/.test(u) || !(/\/d\/[-\w]{20,}/.test(u) || /[?&]id=[-\w]{20,}/.test(u))) out.push("Не ссылка на Google Drive: " + u); });
+    }
+    return out;
+  }
+  function warnsHtml(d, fid, val) {
+    const all = clientWarns(fid, val);
+    ((fWarn[d] || {})[fid] || []).forEach(t => { if (all.indexOf(t) < 0) all.push(t); });
+    return all.map(t => '<div class="f-warn">' + esc(t) + "</div>").join("");
+  }
+  const countText = (val, max) => norm(val).length + " / " + max;
+
+  // a value as text: line breaks kept, http(s) links clickable
+  function valHtml(v) {
+    if (!v) return '<span class="v-empty">—</span>';
+    const re = /https?:\/\/[^\s<>"«»]+/g;
+    let out = "", i = 0, m;
+    while ((m = re.exec(v))) {
+      out += esc(v.slice(i, m.index)) + '<a href="' + esc(m[0]) + '" target="_blank" rel="noopener">' + esc(m[0]) + "</a>";
+      i = m.index + m[0].length;
+    }
+    return out + esc(v.slice(i));
+  }
+
+  function fieldHtml(d, e, gid, fid) {
+    const F = FIELDS[fid] || {}, dr = draftsOf(d)[fid];
+    const val = dr ? String(dr.val) : curVal(d, e, fid);
+    const id = "f-" + gid + "-" + fid.replace(".", "-");
+    const count = F.max ? '<span class="f-count' + (norm(val).length > F.max ? " over" : "") + '" data-count>' + esc(countText(val, F.max)) + "</span>" : "";
+    const conf = conflictOf(d, e, fid);
+    return '<div class="f" data-g="' + esc(gid) + '" data-box="' + esc(fid) + '"><div class="f-head"><label class="f-label" for="' + esc(id) + '">' + esc(labelOf(fid)) + "</label>" + count + "</div>" +
+      (F.hint ? '<div class="f-hint">' + esc(F.hint) + "</div>" : "") +
+      // the newline right after <textarea> is dropped by the parser — so a value starting with one survives
+      // data-was: the doc value the field shows — what a draft starts from even if a card read came meanwhile (no re-render while typing)
+      '<textarea id="' + esc(id) + '" class="f-in" rows="1" data-d="' + esc(d) + '" data-g="' + esc(gid) + '" data-fid="' + esc(fid) + '" data-was="' + esc(dr ? dr.was : val) + '"' + (F.one ? " data-one" : "") +
+      (F.link ? ' spellcheck="false"' : "") + ">\n" + esc(val) + "</textarea>" +
+      '<div data-warns data-live="w-' + esc(id) + '">' + warnsHtml(d, fid, val) + "</div>" +
+      '<div class="lv" data-live="c-' + esc(id) + '">' + (conf === null ? "" : '<div class="f-conf"><div class="f-conf-t">' + (conf ? "В документе уже другое:" : "В документе это поле уже очистили.") + "</div>" +
+        (conf ? '<div class="f-conf-v">' + valHtml(conf) + "</div>" : "") +
+        '<div class="acts"><button type="button" class="btn act" data-keep="' + esc(fid) + '">Оставить из документа</button>' +
+        '<button type="button" class="btn act" data-mine="' + esc(fid) + '">Записать моё</button></div></div>') + "</div></div>";
+  }
+
+  // the wish of the organising department above the photo / poster fields (read only: «ЗАПУСТИТЬ В РАБОТУ» copies it from ORG)
+  function wishHtml(gid, e) {
+    const w = GROUPS[gid] && GROUPS[gid].wish, v = w && e.vals && e.vals[w];
+    return v ? '<div class="f-wish"><div class="v-label">Пожелания отдела-организатора</div><div class="v-val">' + valHtml(v) + "</div></div>" : "";
+  }
+
+  // «Сохранить» (+ links, «Отменить»), the note «не сохранено», the answer. main = the white main button of the screen.
+  function saveBarHtml(d, e, gid, fids, main, links, cancel, steps, roles) {
+    formFids[d + ":" + gid] = fids;
+    const run = saveRun[d] === gid, dirty = fids.some(f => isDirty(d, f));
+    const btn = '<button type="button" class="btn act' + (main ? " main" : "") + '" data-save="' + esc(gid) + '"' + (saveRun[d] || !dirty ? " disabled" : "") + ">" +
+      (run ? "Сохраняю…" : "Сохранить") + "</button>";
+    const extra = (links || []).map(l => '<a class="linkbtn" href="' + esc(l[1]) + '" target="_blank" rel="noopener" data-away>' + esc(l[0]) + "</a>").join("") +
+      (cancel ? '<button type="button" class="linkbtn" data-cancel="' + esc(gid) + '">Отменить</button>' : "");
+    const note = dirty && !run ? '<span class="fg-note">Не сохранено в документе.</span>' : "";
+    const r = saveRes[d];
+    return '<div class="lv" data-live="bar-' + esc(gid) + '"><div class="fg-bar"><div class="acts' + (main ? " acts-main" : "") + '">' + btn + "</div>" + extra + note + "</div>" +
+      (r && r.gid === gid ? saveResHtml(d, e, r, steps, roles) : "") + "</div>";
+  }
+
+  function saveResHtml(d, e, r, steps, roles) {
+    if (r.ok) {
+      const conf = (r.conflicts || []).length, saved = (r.saved || []).length;
+      let t = conf && !saved ? "Не сохранено: в документе уже другое — выберите ниже." : conf ? "Сохранено, кроме полей ниже: в документе уже другое." : "Сохранено в документе.";
+      // steps this save turned green → who is next (as after a doc button)
+      if (r.after && !conf) {
+        const next = [];
+        (r.steps || []).forEach(id => {
+          if ((r.prevSt || {})[id] === "done" || (e.st || {})[id] !== "done") return;
+          const n = nextText(id, e, steps, roles);
+          if (n && next.indexOf(n) < 0) next.push(n);
+        });
+        if (next.length) t += " " + next.join(" ");
+      }
+      // «тексты уже утверждены — предупредите Айгерим»: not to Айгерим herself
+      const more = (r.warns || []).filter(x => !x.key && !(x.code === "ruOk" && myRole() === "ROLE_APPROVE")).map(x => String(x.msg));
+      return '<div class="a-res" role="status">' + esc(t) + (more.length ? '<div class="a-warn">' + more.map(esc).join("<br>") + "</div>" : "") + "</div>";
+    }
+    const f = r.fields || [];
+    const t = r.error === "busy" ? r.msg || "Документ как раз сохраняется — подождите."
+      : r.error === "invalid" && f.indexOf("action") >= 0 ? "Поля пока только в документе." // the live system without workSave yet
+      : r.error === "invalid" && f.indexOf("k") >= 0 ? (r.msg || "Ссылка не подошла.") + " Обновите страницу."
+      : r.error === "invalid" ? r.msg || "Не сохранено."
+      : r.error === "server" ? "Не получилось" + (r.msg ? ": " + lowFirst(human(r.msg)).replace(/\.?$/, ".") : ".")
+      : r.error === "timeout" ? "Нет ответа — проверим через минуту."
+      : r.error === "net" && r.offline ? "Нет интернета — не сохранено."
+      : r.error === "net" ? "Связь прервалась — проверим через минуту."
+      : errText(r.error);
+    return '<div class="a-res err-r" role="alert">' + esc(t) + "</div>";
+  }
+
+  // read view: label + value; langs → a grid RU | EN | KZ (Айгерим before «Утвердить к публикации»)
+  function readHtml(d, e, gid, fids, edit, langs) {
+    const btn = edit ? '<button type="button" class="linkbtn v-edit" data-edit="' + esc(gid) + '">Изменить</button>' : "";
+    if (langs) {
+      const keys = TEXT_KEYS.filter(k => hasField(e, k + ".RU"));
+      return '<div class="vgrid"><span></span>' + langs.map(l => '<span class="vg-h">' + l + (l === "RU" ? btn : "") + "</span>").join("") +
+        keys.map(k => '<span class="v-label">' + esc(labelOf(k + ".RU")) + "</span>" +
+          langs.map(l => '<div class="v-val" data-lang="' + l + '">' + valHtml(curVal(d, e, k + "." + l)) + "</div>").join("")).join("") + "</div>";
+    }
+    return fids.map(fid => '<div class="v"><div class="v-label">' + esc(labelOf(fid)) + (/\.(EN|KZ)$/.test(fid) ? " (" + fid.slice(-2) + ")" : "") + "</div>" +
+      '<div class="v-val">' + valHtml(curVal(d, e, fid)) + "</div></div>").join("") + btn;
+  }
+
+  // a group opened with «Изменить» (or holding a draft not shown elsewhere): the form in place, a black «Сохранить»
+  function editHtml(d, e, gid, fids, shown, steps, roles) {
+    fids.forEach(f => { shown[f] = true; });
+    return '<div class="fg">' + fids.map(f => fieldHtml(d, e, gid, f)).join("") +
+      saveBarHtml(d, e, gid, fids, false, null, true, steps, roles) + "</div>";
+  }
+  const groupOpen = (d, gid, fids, shown) => !!editOpen[d + ":" + gid] || fids.some(f => !shown[f] && draftsOf(d)[f]);
+
+  async function saveGroup(d, gid, only) {
+    const res = cards[d], e = res && res.event;
+    if (saveRun[d] || fatal || !e || !e.k) return;
+    const fids = only || (formFids[d + ":" + gid] || []).filter(f => isDirty(d, f));
+    const o = draftsOf(d);
+    const fields = fids.filter(f => o[f]).map(fid => {
+      const p = fid.split("."), f = { key: p[0], was: o[fid].was, val: norm(o[fid].val) };
+      if (p[1]) f.lang = p[1];
+      return f;
+    });
+    if (!fields.length) return;
+    // the steps whose fields go out (for «Дальше — …» once they turn green)
+    const stepIds = Object.keys(GROUPS).filter(id => !GROUPS[id].mineOnly && !GROUPS[id].ro && GROUPS[id].fields.some(f => fids.indexOf(f) >= 0));
+    const prevSt = Object.assign({}, e.st || {});
+    saveRun[d] = gid; saveRes[d] = null; pendTry[d] = 0; render();
+    let r;
+    try {
+      r = await post({ v: 1, action: "workSave", d, k: e.k, fields }, LIVE_URL, ACT_TIMEOUT_MS);
+      if (!r || typeof r !== "object") r = { ok: false, error: "html" };
+    } catch (err) {
+      r = { ok: false, error: err && err.kind ? err.kind : "net" };
+    }
+    if (r.error === "net" && offline()) r.offline = true; // never reached the server: the draft stays, nothing to re-read
+    const later = !r.ok && (r.error === "timeout" || (r.error === "net" && !r.offline)); // it may still have been saved
+    if (r.ok) applySave(d, fields, r);
+    saveRun[d] = null;
+    saveRes[d] = Object.assign({ gid, prevSt, steps: stepIds }, r);
+    render();
+    await freshCard(d, true, true); // after:'act' — the doc is read now even within the 20 s
+    if (saveRes[d] && saveRes[d].gid === gid) { saveRes[d].after = true; render(); }
+    if (later) readLater(d, ACT_RECHECK_MS);
+    else pendCheck(d); // the read after the save may have come from before it (5 s gap): again in a few seconds
+  }
+
+  function applySave(d, fields, r) {
+    const at = Number(r.at) || Date.now();
+    const P = pend[d] || (pend[d] = {}), W = fWarn[d] || (fWarn[d] = {}), o = draftsOf(d);
+    fields.forEach(f => { delete W[fidOf(f)]; });
+    (r.saved || []).forEach(x => {
+      const fid = fidOf(x), f = fields.find(y => fidOf(y) === fid);
+      if (!f) return;
+      P[fid] = { val: f.val, at };
+      const dr = o[fid];
+      if (dr) { if (norm(dr.val) === f.val) delete o[fid]; else dr.was = f.val; } // typed on while it was saving: still a draft
+      app.querySelectorAll("textarea[data-fid]").forEach(t => { if (t.getAttribute("data-fid") === fid && t.getAttribute("data-d") === d) t.setAttribute("data-was", f.val); });
+    });
+    (r.conflicts || []).forEach(x => { P[fidOf(x)] = { val: norm(x.now), at }; }); // the doc value, shown at once
+    (r.warns || []).forEach(x => { if (x.key) { const fid = fidOf(x); (W[fid] = W[fid] || []).push(String(x.msg)); } });
+    saveDrafts(d);
+    savePend();
+  }
+
+  const grow = t => { t.style.height = "auto"; t.style.height = (t.scrollHeight + 2) + "px"; };
+
+  function onFieldInput(d, t) {
+    const res = cards[d], e = res && res.event;
+    if (!e) return;
+    const fid = t.getAttribute("data-fid"), F = FIELDS[fid] || {};
+    if (F.one && /[\r\n]/.test(t.value)) t.value = t.value.replace(/\s*[\r\n]+\s*/g, " "); // a pasted line break in a one-line field
+    const o = draftsOf(d), sig = () => Object.keys(o).filter(f => isDirty(d, f)).sort().join();
+    const before = sig();
+    // raw value kept while typing (norm only decides «changed»); a draft that changes nothing goes on blur
+    if (!o[fid]) o[fid] = { was: t.hasAttribute("data-was") ? norm(t.getAttribute("data-was")) : curVal(d, e, fid), val: t.value }; else o[fid].val = t.value;
+    if (fWarn[d]) delete fWarn[d][fid]; // the server's warnings were about the old value
+    saveDrafts(d);
+    grow(t);
+    const box = t.closest(".f");
+    const c = box && box.querySelector("[data-count]");
+    if (c) { c.textContent = countText(t.value, F.max); c.classList.toggle("over", norm(t.value).length > F.max); }
+    const w = box && box.querySelector("[data-warns]");
+    if (w) w.innerHTML = warnsHtml(d, fid, t.value);
+    if (sig() !== before) render(); // «Сохранить» / «Не сохранено» / «Утвердить» change: updated in place (renderEvent → patchLive)
+  }
+
+  function onFieldBlur(d, t) {
+    const fid = t.getAttribute("data-fid"), o = draftsOf(d);
+    if (o[fid] && !isDirty(d, fid)) { delete o[fid]; saveDrafts(d); }
+    if (deferRender) flushLater();
+  }
+  // the render skipped while typing, once the focus left the fields — not in the middle of a tap (its click comes first)
+  function flushLater() {
+    clearTimeout(flushT);
+    flushT = setTimeout(function go() {
+      if (!deferRender || focusedField()) return; // moved to another field: its blur comes later
+      if (ptrDown) { flushT = setTimeout(go, 150); return; }
+      render();
+    }, 300);
+  }
+  document.addEventListener("pointerdown", () => { ptrDown = true; }, true);
+  document.addEventListener("pointerup", () => { ptrDown = false; }, true);
+  document.addEventListener("pointercancel", () => { ptrDown = false; }, true);
+  // a button pressed while a field is focused (iOS may keep it): leave the field, so the full render may run
+  const unfocus = () => { const t = focusedField(); if (t) t.blur(); };
+
+  // a render while a field is focused: only the [data-live] parts change (no innerHTML over the field — iOS closes
+  // the keyboard, Gboard loses the word being composed); the rest waits for the blur
+  function patchLive(d, html) {
+    const tpl = document.createElement("template");
+    tpl.innerHTML = html;
+    const old = {};
+    app.querySelectorAll("[data-live]").forEach(n => { old[n.getAttribute("data-live")] = n; });
+    tpl.content.querySelectorAll("[data-live]").forEach(n => {
+      const cur = old[n.getAttribute("data-live")];
+      if (!cur || !cur.isConnected || cur.outerHTML === n.outerHTML) return;
+      cur.replaceWith(n);
+      bindFields(d, n);
+    });
+  }
+
+  // root: the whole card (full render) or a part replaced in place (patchLive)
+  function bindFields(d, root) {
+    const full = !root;
+    root = root || app;
+    const on = (sel, fn) => root.querySelectorAll(sel).forEach(b => b.addEventListener("click", ev => { unfocus(); fn(b, ev); }));
+    on("[data-fresh]", (b, ev) => { ev.preventDefault(); freshCard(d); });
+    on("[data-act]", (b, ev) => { ev.preventDefault(); runAct(d, b.getAttribute("data-act"), !!b.closest(".ev-mine")); });
+    on("[data-seg]", b => {
+      const k = d + ":" + b.getAttribute("data-seg");
+      stageOpen[k] = !stageOpen[k];
+      render();
+    });
+    // У3: back from the doc / the organiser page → the card is read fresh (wake)
+    root.querySelectorAll("a[data-away]").forEach(a => a.addEventListener("click", () => { away[d] = true; }));
+    if (full) app.querySelectorAll("textarea[data-fid]").forEach(t => {
+      grow(t);
+      t.addEventListener("input", () => onFieldInput(d, t));
+      t.addEventListener("blur", () => onFieldBlur(d, t));
+      if (t.hasAttribute("data-one")) t.addEventListener("keydown", ev => { if (ev.key === "Enter") ev.preventDefault(); });
+    });
+    on("[data-save]", b => saveGroup(d, b.getAttribute("data-save")));
+    on("[data-edit]", b => {
+      const gid = b.getAttribute("data-edit");
+      editOpen[d + ":" + gid] = true;
+      render();
+      const t = app.querySelector('textarea[data-g="' + gid + '"]');
+      if (t) t.focus();
+    });
+    on("[data-cancel]", b => {
+      const gid = b.getAttribute("data-cancel"), o = draftsOf(d);
+      (formFids[d + ":" + gid] || []).forEach(f => { delete o[f]; if (fWarn[d]) delete fWarn[d][f]; });
+      saveDrafts(d);
+      editOpen[d + ":" + gid] = false;
+      if (saveRes[d] && saveRes[d].gid === gid) saveRes[d] = null;
+      render();
+    });
+    // conflict: keep the doc's text (drop mine) / write mine over it (one field, at once)
+    on("[data-keep]", b => {
+      delete draftsOf(d)[b.getAttribute("data-keep")];
+      saveDrafts(d);
+      render();
+    });
+    on("[data-mine]", b => {
+      const fid = b.getAttribute("data-mine"), dr = draftsOf(d)[fid], e = cards[d] && cards[d].event;
+      if (!dr || !e) return;
+      dr.was = curVal(d, e, fid);
+      saveDrafts(d);
+      saveGroup(d, b.closest(".f").getAttribute("data-g"), [fid]);
+    });
   }
 
   /* ---------------- render ---------------- */
@@ -736,22 +1136,52 @@
     // stage 2: every doc button, to everyone, under its stage (the card's acts; none for an archived event)
     const acts = res && !e.archived && e.k && Array.isArray(e.acts) ? e.acts : [];
 
+    // stage 3: the WORK fields. Editable with the card's doc key, not for an archived event.
+    if (res) tidyDrafts(d, e);
+    const canEdit = !!(res && !e.archived && e.k && e.vals);
+    const shown = {};  // fields already on screen as inputs (a draft opens only the first group that has the field)
+    const keep = keepMine[d] || (keepMine[d] = {});
+    const isForm = s => canEdit && !!GROUPS[s.id] && !GROUPS[s.id].mineOnly && !GROUPS[s.id].ro && groupFids(s.id, e).length > 0;
+
     // «Ваш шаг»: what waits for the chosen person, first and large. A past event waits for nobody (У13 — the list's
-    // «Ждут меня» leaves it out too).
-    const myWait = !past ? steps.filter(s => isMine(s, e, role) && st[s.id] === "wait") : [];
-    // the action of my step is THE main button of the screen (one per screen: the first step that has one or a link)
-    let mainUsed = false;
+    // «Ждут меня» leaves it out too). A step with fields stays here after saving made it green (this visit).
+    const myWait = !past ? steps.filter(s => isMine(s, e, role) && (st[s.id] === "wait" || (keep[s.id] && isForm(s)))) : [];
+    const formSteps = myWait.filter(isForm);
+    formSteps.forEach(s => { keep[s.id] = true; });
+    const mineFids = [].concat(...formSteps.map(s => groupFids(s.id, e)));
+    const mineLinks = []; // the doc tab / the «Фото» folder: text links next to «Сохранить»
+    // the action of my step is THE main button of the screen (one per screen: the first step that has one, a form or a link)
+    let mainUsed = false, formMain = false;
     const inMine = {}; // actions shown in «Ваш шаг» are not repeated in the stages (У7)
     const mineHtml = myWait.length ? '<div class="ev-mine"><div class="m-label">Ваш шаг</div>' + myWait.map(s => {
+      const note = deptNote(s, e, role);
+      const head = '<div class="m-step"><div class="m-title">' + esc(s.todo || s.title) +
+        (st[s.id] === "done" ? ' <span class="m-ok">готово</span>' : "") + "</div>" + (note ? '<div class="m-note">' + esc(note) + "</div>" : "");
+      if (isForm(s)) { // all my steps with fields = one form, one «Сохранить» after the last of them
+        if (s === formSteps[0]) { formMain = !mainUsed; mainUsed = true; }
+        const l = stepLink(s, e);
+        [l, s.id === "photo" && e.workUrl ? ["", e.workUrl] : null].forEach(x => {
+          if (x && !mineLinks.some(y => y[1] === x[1])) mineLinks.push([x[1] === e.workUrl ? "Писать в документе" : x[0], x[1]]);
+        });
+        const fids = groupFids(s.id, e);
+        fids.forEach(f => { shown[f] = true; });
+        const ruNote = fids.some(f => /\.RU$/.test(f)) && st.ruOk === "done" && role !== "ROLE_APPROVE"
+          ? "Тексты на русском языке уже утверждены — после правки предупредите " + (roles.ROLE_APPROVE || "") + "." : "";
+        return head + (ruNote ? '<div class="m-note">' + esc(ruNote) + "</div>" : "") + wishHtml(s.id, e) +
+          '<div class="fg">' + fids.map(f => fieldHtml(d, e, "mine", f)).join("") + "</div>" +
+          (s === formSteps[formSteps.length - 1] ? saveBarHtml(d, e, "mine", mineFids, formMain, mineLinks, false, steps, roles) : "") + "</div>";
+      }
       const own = acts.filter(x => x.step === s.id);
       own.forEach(x => { inMine[x.a] = true; });
       const link = own.length ? null : stepLink(s, res ? e : {});
       const main = (own.length || link) && !mainUsed;
       if (main) mainUsed = true;
-      const note = deptNote(s, e, role);
-      return '<div class="m-step"><div class="m-title">' + esc(s.todo || s.title) + "</div>" +
-        (note ? '<div class="m-note">' + esc(note) + "</div>" : "") +
-        ((why[s.id] || []).length ? '<ul class="m-why">' + why[s.id].map(x => "<li>" + esc(human(x)) + "</li>").join("") + "</ul>" : "") +
+      // Айгерим reads the texts right above «Утвердить», «Изменить» opens them in place (Vlad 28.12)
+      const g = GROUPS[s.id], gf = g && g.mineOnly && res ? groupFids(s.id, e) : [];
+      const texts = !gf.length ? "" : canEdit && groupOpen(d, s.id, gf, shown) ? editHtml(d, e, s.id, gf, shown, steps, roles)
+        : '<div class="m-texts">' + readHtml(d, e, s.id, gf, canEdit, g.langs) + "</div>";
+      return head +
+        ((why[s.id] || []).length ? '<ul class="m-why">' + why[s.id].map(x => "<li>" + esc(human(x)) + "</li>").join("") + "</ul>" : "") + texts +
         (own.length ? actsHtml(own, d, e, steps, roles, main, true)
           : link ? '<div class="acts acts-main"><a class="btn act' + (main ? " main" : "") + '" href="' + esc(link[1]) +
             '" target="_blank" rel="noopener" data-away>' + esc(link[0]) + "</a></div>" : "") + "</div>";
@@ -772,8 +1202,19 @@
         const w = why[s.id] || [];
         if (w.length) line += '<ul class="why">' + w.map(x => "<li>" + esc(human(x)) + "</li>").join("") + "</ul>";
       } else line = ''; // inside a stage a status only for «готово» / «ждём»; «ещё рано» / «не нужно» only in the stage head (Vlad 28.12)
+      // stage 3: the step's values under it, «Изменить» opens the same form in place (Vlad 28.12: anyone may edit, as in the
+      // doc); not for a step filled in «Ваш шаг» right now; EN / KZ read only
+      const g = GROUPS[s.id];
+      let vals = "";
+      if (g && !g.mineOnly && res && e.vals && state !== "skip" && myWait.indexOf(s) < 0) {
+        const fids = groupFids(s.id, e).filter(f => !g.ro || curVal(d, e, f));
+        if (fids.length && (state === "done" || state === "wait" || fids.some(f => curVal(d, e, f)))) {
+          vals = '<div class="s-vals">' + (!g.ro && canEdit && groupOpen(d, s.id, fids, shown)
+            ? editHtml(d, e, s.id, fids, shown, steps, roles) : readHtml(d, e, s.id, fids, !g.ro && canEdit)) + "</div>";
+        }
+      }
       return '<li class="step ' + state + (mine ? " mine" : "") + '"><div class="s-title">' + esc(s.title) + "</div>" +
-        '<div class="s-state">' + line + "</div></li>";
+        '<div class="s-state">' + line + "</div>" + vals + "</li>";
     });
     // the 15 steps grouped into the same 5 stages as the list's track
     const byId = {}; steps.forEach((s, i) => { byId[s.id] = stepsLi[i]; });
@@ -815,24 +1256,30 @@
     if (!e.archived && fs && fs !== "loading") atHtml += '<div class="ev-at err-t">' + esc(errText(fs === "server" ? "read" : fs)) + "</div>";
 
     // forms + «Открыть в Google» as a top menu above the event (Vlad 28.12)
+    // the focused field survives the re-render (a card read, a button state): focus, caret and scroll come back
+    const ae = document.activeElement;
+    const foc = ae && ae.tagName === "TEXTAREA" && ae.getAttribute("data-fid")
+      ? { g: ae.getAttribute("data-g"), f: ae.getAttribute("data-fid"), a: ae.selectionStart, b: ae.selectionEnd, y: window.scrollY || 0 } : null;
     const side = '<div class="side">' + (forms ? '<div class="links forms"><ul>' + forms + "</ul></div>" : "") + '<div class="links"><ul>' + links + "</ul></div></div>";
-    app.innerHTML = back + side +
+    const html = back + side +
       '<div class="ev-head"><div class="ev-facts"><h1 class="ev-title">' + esc(e.title || "Без названия") + "</h1>" +
       (e.speaker ? '<div class="ev-speaker">' + esc(e.speaker) + "</div>" : "") +
       '<div class="ev-meta">' + meta + "</div>" +
-      atHtml + '</div><div class="ev-act">' + fresh + "</div></div>" + mineBlock +
+      atHtml + '</div><div class="ev-act" data-live="fresh">' + fresh + "</div></div>" + mineBlock +
       '<div class="ev-cols"><div class="stages">' + stagesHtml + "</div>" +
       "</div>";
-    const fl = app.querySelector("[data-fresh]");
-    if (fl) fl.addEventListener("click", ev => { ev.preventDefault(); freshCard(d); });
-    app.querySelectorAll("[data-act]").forEach(b => b.addEventListener("click", ev => { ev.preventDefault(); runAct(d, b.getAttribute("data-act"), !!b.closest(".ev-mine")); }));
-    app.querySelectorAll("[data-seg]").forEach(b => b.addEventListener("click", () => {
-      const k = d + ":" + b.getAttribute("data-seg");
-      stageOpen[k] = !stageOpen[k];
-      render();
-    }));
-    // У3: back from the doc / the organiser page → the card is read fresh (wake)
-    app.querySelectorAll("a[data-away]").forEach(a => a.addEventListener("click", () => { away[d] = true; }));
+    if (foc && ae.getAttribute("data-d") === d && app.contains(ae)) { deferRender = true; patchLive(d, html); return; }
+    deferRender = false;
+    app.innerHTML = html;
+    bindFields(d);
+    if (foc) {
+      const t = app.querySelector('textarea[data-g="' + foc.g + '"][data-fid="' + foc.f + '"]');
+      if (t) {
+        t.focus({ preventScroll: true });
+        try { t.setSelectionRange(foc.a, foc.b); } catch (err) { /* not a text field any more */ }
+        window.scrollTo(0, foc.y);
+      }
+    }
   }
 
   /* ---------------- start ---------------- */
@@ -841,6 +1288,12 @@
     const r = route();
     if (r.name !== "who") backHash = location.hash || "#/";
     notice = null;
+    // leaving a card: its opened forms, kept steps and save answer go (the drafts stay in the browser)
+    Object.keys(keepMine).forEach(k => {
+      if (r.name === "event" && r.d === k) return;
+      delete keepMine[k]; delete saveRes[k];
+      Object.keys(editOpen).forEach(x => { if (x.indexOf(k + ":") === 0) delete editOpen[x]; });
+    });
     if (token && !fatal) {
       if (r.name === "event") fetchCard(r.d);
       else if (Date.now() - listAt > LIST_STALE_MS) refreshList();

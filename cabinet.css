@@ -233,3 +233,78 @@ a.btn.act { line-height: 38px; }
 .listbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin: 0 0 24px; }
 .listbar .filters { margin: 0; }
 @media (max-width: 760px) { .listbar { flex-wrap: wrap; } .listbar .copy { width: 100%; } }
+
+/* ---- stage 3: WORK fields (Vlad 28.12). Own step → the form in «Ваш шаг» with the one white «Сохранить»; other steps →
+   the values under the step, «Изменить» opens the same form in place with a black «Сохранить». Checks under the field
+   (red, never block saving); a field changed in the doc meanwhile → «Оставить из документа» / «Записать моё». ---- */
+.fg { max-width: 800px; }
+.f { margin-top: 16px; }
+.f-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+.f-label { font-size: 14px; line-height: 20px; font-weight: 600; }
+.f-count { font-size: 13px; line-height: 20px; color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.f-count.over { color: var(--err); font-weight: 700; }
+.f-hint { font-size: 13px; line-height: 20px; color: var(--dim); }
+.f-in { display: block; width: 100%; min-height: 40px; margin-top: 4px; padding: 7px 12px; background: var(--field); color: var(--ink);
+  border: 1px solid var(--line); font: inherit; font-size: 15px; line-height: 24px; resize: none; overflow: hidden; }
+.f-in:focus { outline: none; border-color: var(--ink); }
+.f-warn { margin-top: 4px; font-size: 13px; line-height: 20px; color: var(--err); overflow-wrap: anywhere; }
+.f-wish { margin-top: 12px; max-width: 800px; }
+.f-conf { margin-top: 8px; padding: 12px 16px; background: var(--bg); border-left: 3px solid var(--wt); }
+.f-conf-t { font-size: 13px; line-height: 20px; color: var(--wt); }
+.f-conf-v { margin-top: 4px; max-height: 144px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 24px; }
+.f-conf .acts { width: max-content; max-width: 100%; margin-top: 12px; }
+.f-conf .btn.act { height: 32px; padding: 0 16px; font-size: 13px; }
+.fg-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; margin-top: 24px; }
+.fg-bar .acts, .fg-bar .acts-main { margin-top: 0; }
+.fg-bar .linkbtn { font-size: 14px; }
+.fg-note { font-size: 13px; line-height: 20px; color: var(--dim); }
+.a-warn { color: var(--wt); }
+.m-ok { font-size: 15px; font-weight: 400; color: var(--ok); margin-left: 8px; }
+/* read view */
+.v { margin-top: 12px; }
+.v-label { font-size: 13px; line-height: 20px; color: var(--dim); }
+.v-val { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 24px; }
+.v-val a { color: var(--ink); }
+.v-empty { color: var(--dim); }
+.v-edit { display: block; margin-top: 8px; }
+.m-texts { max-width: 800px; margin-top: 8px; }
+.vgrid { display: grid; grid-template-columns: 200px repeat(3, minmax(0, 1fr)); gap: 12px 24px; margin-top: 16px; max-width: none; }
+.vg-h { display: flex; gap: 16px; align-items: baseline; font-size: 13px; line-height: 20px; font-weight: 700; color: var(--dim); }
+.vg-h .v-edit { display: inline; margin: 0; }
+.m-texts:has(.vgrid) { max-width: none; }
+/* in a stage column: compact, two lines per value */
+.s-vals { margin-top: 4px; }
+.s-vals .v { margin-top: 6px; }
+.s-vals .v-label { font-size: 12px; line-height: 16px; }
+.s-vals .v-val { font-size: 13px; line-height: 20px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.s-vals .v-edit { font-size: 13px; }
+.s-vals .f { margin-top: 10px; }
+.s-vals .f-label { font-size: 12px; line-height: 16px; }
+.s-vals .f-hint, .s-vals .f-count, .s-vals .f-warn { font-size: 12px; line-height: 16px; }
+.s-vals .f-in { min-height: 32px; padding: 5px 8px; font-size: 13px; line-height: 20px; }
+.s-vals .fg-bar { margin-top: 12px; gap: 4px 16px; }
+.s-vals .btn.act { height: 32px; padding: 0 16px; font-size: 13px; }
+.s-vals .fg-bar .linkbtn { font-size: 13px; }
+.s-vals .f-conf { padding: 8px 10px; }
+.s-vals .f-conf .acts { width: 100%; grid-auto-flow: row; grid-auto-columns: auto; }
+@media (max-width: 760px) {
+  .f-in, .s-vals .f-in { font-size: 16px; line-height: 24px; } /* 16 px: no zoom on the phone */
+  .fg-bar { gap: 0 24px; }
+  .fg-bar .acts-main { width: 100%; }
+  .fg-bar .linkbtn { display: inline-flex; align-items: center; min-height: 44px; }
+  .s-vals .btn.act, .f-conf .btn.act { height: 44px; }
+  .f-conf .acts { width: 100%; grid-auto-flow: row; grid-auto-columns: auto; }
+  .vgrid { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .vgrid > span:first-child, .vg-h:not(:nth-child(2)) { display: none; }
+  .vgrid .v-label { margin-top: 12px; }
+  .vgrid .v-val::before { content: attr(data-lang); display: block; font-size: 12px; line-height: 16px; color: var(--dim); }
+}
+/* parts re-drawn in place while a field is focused (cabinet.js patchLive): no box of their own */
+.lv { display: contents; }
+@media (max-width: 760px) {
+  .f-in, .s-vals .f-in { max-height: 60vh; overflow: auto; } /* grows with the text up to 60 % of the screen, then scrolls */
+  /* «Открыть в Google»: the hint wraps under its link in its own column; the link stays one line, 44 px */
+  .links li { white-space: normal; min-width: 0; }
+  .links li a { white-space: nowrap; }
+  .links li .small { white-space: normal; margin-top: -8px; padding-bottom: 8px; }
+}
