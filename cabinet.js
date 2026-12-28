@@ -16,6 +16,7 @@
   const MOCK = /[?&]mock=1(&|$)/.test(location.search);
   const LS = { t: "cab_t", role: "cab_role", list: "cab_list" };
   const NONE = "none";
+  const SPEAKER_FORM_URL = "https://vladislavgeneralov.github.io/tselinny-speaker-form/"; // «Скопировать ссылку на анкету спикера» (Vlad 28.12)
   const SIGNAGE_URL = "https://docs.google.com/spreadsheets/d/1gkLKcoH0xOAZdtGQef567RFElbLpxQkmLTnVsKOKRkc/edit?gid=0"; // digital signage widget sheet, second to last (Vlad 28.12)
   const CALENDAR_URL = "https://docs.google.com/spreadsheets/d/1X6cM7LNa1t0gMz4S05mN-AHgTtvXP5JMn4VQMjGfHd0/edit?gid=763117181"; // the team's shared calendar, always the last link (Vlad 28.12)
   const WHO_ROLES = ["ROLE_TEXTS", "ROLE_SMM_PHOTO", "ROLE_DESIGN", "ROLE_APPROVE", "ROLE_MEDIATORS"]; // no translator: Vlad 18.12 — the translator only gets a link to the table, no cabinet
@@ -647,9 +648,10 @@
 
     const f = (id, label, n) => '<button class="fbtn' + (filter === id ? " on" : "") + '" data-f="' + id + '">' +
       esc(label) + ' <span class="n">' + n + "</span></button>";
-    let html = '<div class="filters">' +
+    let html = '<div class="listbar"><div class="filters">' +
       (canMine ? f("mine", "Ждут меня", mine.length) : "") +
-      f("all", "Предстоящие", upcoming.length) + f("past", "Прошедшие", past.length) + "</div>";
+      f("all", "Предстоящие", upcoming.length) + f("past", "Прошедшие", past.length) + "</div>" +
+      '<button type="button" class="fbtn copy" data-copy>Скопировать ссылку на анкету спикера</button></div>';
 
     // column heads: the stage names stand once above the stage track
     const head = '<div class="row head"><span class="h-date">Дата</span><span class="h-main">Мероприятие</span>' +
@@ -662,6 +664,19 @@
 
     app.innerHTML = html;
     app.querySelectorAll("[data-f]").forEach(b => b.addEventListener("click", () => { filter = b.getAttribute("data-f"); render(); }));
+    const cp = app.querySelector("[data-copy]");
+    if (cp) cp.addEventListener("click", () => copyText(SPEAKER_FORM_URL, cp));
+  }
+
+  // copy to the clipboard; the button says «Скопировано» for 2 s (old browsers: a hidden textarea)
+  function copyText(text, btn) {
+    const label = btn.textContent;
+    const done = ok => { btn.textContent = ok ? "Скопировано" : "Не скопировалось — ссылка: " + text; setTimeout(() => { btn.textContent = label; }, ok ? 2000 : 8000); };
+    const old = () => {
+      const t = document.createElement("textarea"); t.value = text; t.style.position = "fixed"; t.style.opacity = "0";
+      document.body.appendChild(t); t.select(); let ok = false; try { ok = document.execCommand("copy"); } catch (e) {} t.remove(); done(ok);
+    };
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(() => done(true), old); else old();
   }
 
   // a waiting name that is me → «… (вы)» (У12: «ждём: <другой отдел>» never told a department it is its step)

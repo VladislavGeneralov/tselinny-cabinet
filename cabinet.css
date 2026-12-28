@@ -228,3 +228,8 @@ a.btn.act { line-height: 38px; }
 .links li .dim { color: var(--dim); } /* «крупное расписание» under «Календарь» (Vlad 28.12) */
 .side { display: flex; flex-direction: column; gap: 16px; margin: 0 0 32px; padding-bottom: 24px; border-bottom: 1px solid var(--line); } /* «Открыть анкету» above «Открыть в Google» (Vlad 28.12) */
 .links.forms::before { content: "Открыть анкету"; }
+
+/* filters on the left, «Скопировать ссылку на анкету спикера» on the right (Vlad 28.12) */
+.listbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin: 0 0 24px; }
+.listbar .filters { margin: 0; }
+@media (max-width: 760px) { .listbar { flex-wrap: wrap; } .listbar .copy { width: 100%; } }
