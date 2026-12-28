@@ -24,7 +24,7 @@
     { id: "txtSoc", title: "Тексты для соцсетей (RU)", todo: "Написать тексты для соцсетей (RU)", who: "ROLE_SMM_PHOTO", after: ["work"] },
     { id: "photo", title: "Фото выбраны", todo: "Выбрать фото", who: "ROLE_SMM_PHOTO", after: ["work"] },
     { id: "design", title: "Дизайн готов", todo: "Сделать афиши и вставить ссылки на них", who: "ROLE_DESIGN", after: ["work"] },
-    { id: "ruOk", title: "Тексты на русском языке утверждены", todo: "Проверить и утвердить русские тексты", who: "ROLE_APPROVE", after: ["txtSite", "txtSoc"] },
+    { id: "ruOk", title: "Тексты на русском языке утверждены", todo: "Проверить и утвердить тексты на русском языке", who: "ROLE_APPROVE", after: ["txtSite", "txtSoc"] },
     { id: "transl", title: "Тексты переведены (EN, KZ)", todo: "Перевести тексты на EN и KZ", who: "ROLE_TRANSLATOR", after: ["ruOk"] },
     { id: "check", title: "Тексты готовы к проверке", todo: "", who: "", after: ["transl", "photo"] },
     { id: "approved", title: "Тексты утверждены к публикации", todo: "Проверить и утвердить тексты к публикации", who: "ROLE_APPROVE", after: ["check"] },
@@ -97,7 +97,7 @@
   // stage 2: the doc buttons — the same list and rule as cabActs_ in cabinet/gas/cabinet.gs
   const ACTS = [
     { a: "orgToWork", title: "Запустить в работу", step: "work", need: ["org"] },
-    { a: "ruOk", title: "Утвердить русские тексты", step: "ruOk", need: ["txtSite", "txtSoc"] },
+    { a: "ruOk", title: "Утвердить тексты на русском языке", step: "ruOk", need: ["txtSite", "txtSoc"] },
     { a: "inWork", title: "Утвердить к публикации", step: "approved", need: ["work", "check"] },
     { a: "docx_yandex", title: "Скачать docx Яндекса", step: "sentYK", need: ["tpl"], paid: true },
     { a: "docx_kino", title: "Скачать docx kino.kz", step: "sentYK", need: ["tpl"], paid: true },
