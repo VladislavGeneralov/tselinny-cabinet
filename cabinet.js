@@ -662,7 +662,7 @@
     app.querySelectorAll("[data-f]").forEach(b => b.addEventListener("click", () => { filter = b.getAttribute("data-f"); render(); }));
   }
 
-  // a waiting name that is me → «… (вы)» (У12: «ждём: Кино-клуб» never told a department it is its step)
+  // a waiting name that is me → «… (вы)» (У12: «ждём: <другой отдел>» never told a department it is its step)
   const meMark = (n, isMe) => isMe ? '<b class="me-n">' + esc(n) + "</b> (вы)" : esc(n);
 
   function rowHtml(e, steps, roles) {

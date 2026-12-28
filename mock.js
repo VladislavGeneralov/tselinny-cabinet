@@ -63,7 +63,7 @@
       done: ["form", "org", "work", "txtSoc", "photo"],
       why: { txtSite: ["Нет длинного текста RU", "Короткий текст RU длиннее 300 знаков"], design: ["Нет ссылки на афишу 1080×1350"] } },
     { d: "demo-kairat", title: "Кинопоказ «Кайрат» и разговор о казахской новой волне", speaker: "Ержан Сапаров",
-      dates: ["2027-01-10T19:30:00+05:00"], venue: "ORTA 3", free: false, orgDone: false, dept: "other", deptText: "Кино-клуб",
+      dates: ["2027-01-10T19:30:00+05:00"], venue: "ORTA 3", free: false, orgDone: false, dept: "",
       done: ["form", "org"], why: { work: ["Не заполнено: время у даты 10.01", "Не указана цена билета"] } },
     { d: "demo-modernism", title: "Архитектура советского модернизма в Алматы", speaker: "Мария Петрова",
       dates: ["2027-01-15T18:00:00+05:00"], venue: "ORTA 1", free: true, orgDone: true, dept: "art",
