@@ -129,7 +129,7 @@ html, body { font-size: 15px; line-height: 24px; }
 .s-mark { display: none; }
 .s-title { font-size: 13px; line-height: 20px; }
 .s-state { font-size: 12px; line-height: 16px; color: var(--dim); }
-.s-state .ok { color: var(--dim); }
+.stage.done .g-state { color: var(--ok); } /* «готово» green, steps and stages (Vlad 28.12) */
 .step.future .s-title, .step.skip .s-title, .step.done .s-title { color: var(--dim); }
 .step.wait .s-title { font-weight: 700; font-size: 14px; }
 .step.mine .s-title { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
@@ -226,5 +226,5 @@ a.btn.act { line-height: 38px; }
 .h-wait { display: none; }
 
 .links li .dim { color: var(--dim); } /* «крупное расписание» under «Календарь» (Vlad 28.12) */
-.side { order: -1; display: flex; flex-direction: column; gap: 16px; } /* «Открыть анкету» above «Открыть в Google» (Vlad 28.12) */
+.side { display: flex; flex-direction: column; gap: 16px; margin: 0 0 32px; padding-bottom: 24px; border-bottom: 1px solid var(--line); } /* «Открыть анкету» above «Открыть в Google» (Vlad 28.12) */
 .links.forms::before { content: "Открыть анкету"; }

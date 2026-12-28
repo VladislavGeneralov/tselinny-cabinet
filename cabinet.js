@@ -757,13 +757,13 @@
         const w = why[s.id] || [];
         if (w.length) line += '<ul class="why">' + w.map(x => "<li>" + esc(human(x)) + "</li>").join("") + "</ul>";
       } else if (state === "skip") line = '<span class="mute">не нужно: мероприятие бесплатное</span>';
-      else line = '<span class="mute">ещё рано</span>';
+      else line = ''; // «ещё рано» — no word, the grey title says it (Vlad 28.12)
       return '<li class="step ' + state + (mine ? " mine" : "") + '"><div class="s-title">' + esc(s.title) + "</div>" +
         '<div class="s-state">' + line + "</div></li>";
     });
     // the 15 steps grouped into the same 5 stages as the list's track
     const byId = {}; steps.forEach((s, i) => { byId[s.id] = stepsLi[i]; });
-    const gWord = { done: "готово", wait: "ждём", future: "ещё рано", skip: "не нужно" };
+    const gWord = { done: "готово", wait: "ждём", future: "", skip: "не нужно" }; // future: just grey (Vlad 28.12)
     const stagesHtml = SEGMENTS.map((seg, i) => {
       const gs = e.fin ? "done" : segState(seg, e);
       const ga = acts.filter(x => seg.steps.indexOf(x.step) >= 0 && !inMine[x.a]);
@@ -800,13 +800,15 @@
     let atHtml = at ? '<div class="ev-at">данные на ' + esc(at) + "</div>" : "";
     if (!e.archived && fs && fs !== "loading") atHtml += '<div class="ev-at err-t">' + esc(errText(fs === "server" ? "read" : fs)) + "</div>";
 
-    app.innerHTML = back +
+    // forms + «Открыть в Google» as a top menu above the event (Vlad 28.12)
+    const side = '<div class="side">' + (forms ? '<div class="links forms"><ul>' + forms + "</ul></div>" : "") + '<div class="links"><ul>' + links + "</ul></div></div>";
+    app.innerHTML = back + side +
       '<div class="ev-head"><div class="ev-facts"><h1 class="ev-title">' + esc(e.title || "Без названия") + "</h1>" +
       (e.speaker ? '<div class="ev-speaker">' + esc(e.speaker) + "</div>" : "") +
       '<div class="ev-meta">' + meta + "</div>" +
       atHtml + '</div><div class="ev-act">' + fresh + "</div></div>" + mineBlock +
       '<div class="ev-cols"><div class="stages">' + stagesHtml + "</div>" +
-      '<div class="side">' + (forms ? '<div class="links forms"><ul>' + forms + "</ul></div>" : "") + '<div class="links"><ul>' + links + "</ul></div></div></div>";
+      "</div>";
     const fl = app.querySelector("[data-fresh]");
     if (fl) fl.addEventListener("click", ev => { ev.preventDefault(); freshCard(d); });
     app.querySelectorAll("[data-act]").forEach(b => b.addEventListener("click", ev => { ev.preventDefault(); runAct(d, b.getAttribute("data-act"), !!b.closest(".ev-mine")); }));
