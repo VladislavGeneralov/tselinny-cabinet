@@ -782,8 +782,8 @@
     const ev = res ? e : {};
     const orgMark = res && ev.orgUrl && typeof ev.orgDone === "boolean"
       ? (ev.orgDone ? ' <span class="ok small">проверено</span>' : ' <span class="wt small">ждёт проверки</span>') : "";
-    const links = link(ev.workUrl || e.docUrl, "Открыть документ") + // opens on WORK; «Тексты и картинки» was the same doc (Vlad 28.12)
-      link(ev.folderUrl, "Папка мероприятия") + // no separate «Фото» link (Vlad 28.12)
+    const links = link(ev.workUrl || e.docUrl, "Открыть документ", ' <span class="small dim">редактировать документ мероприятия</span>') + // opens on WORK; «Тексты и картинки» was the same doc (Vlad 28.12)
+      link(ev.folderUrl, "Папка мероприятия", ' <span class="small dim">материалы по мероприятию</span>') + // no separate «Фото» link (Vlad 28.12)
       // «Закупка» hidden for now (Vlad 28.12)
       link(SIGNAGE_URL, "Виджет", ' <span class="small dim">digital signage</span>') + link(CALENDAR_URL, "Календарь", ' <span class="small dim">крупное расписание</span>');
 
