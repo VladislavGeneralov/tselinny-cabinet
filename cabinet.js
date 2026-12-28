@@ -756,8 +756,7 @@
         line = '<span class="wt">ждём' + (n ? ": " + meMark(n, mine && !past) : "") + "</span>";
         const w = why[s.id] || [];
         if (w.length) line += '<ul class="why">' + w.map(x => "<li>" + esc(human(x)) + "</li>").join("") + "</ul>";
-      } else if (state === "skip") line = '<span class="mute">не нужно: мероприятие бесплатное</span>';
-      else line = ''; // «ещё рано» — no word, the grey title says it (Vlad 28.12)
+      } else line = ''; // inside a stage a status only for «готово» / «ждём»; «ещё рано» / «не нужно» only in the stage head (Vlad 28.12)
       return '<li class="step ' + state + (mine ? " mine" : "") + '"><div class="s-title">' + esc(s.title) + "</div>" +
         '<div class="s-state">' + line + "</div></li>";
     });
