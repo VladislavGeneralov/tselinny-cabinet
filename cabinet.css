@@ -226,3 +226,5 @@ a.btn.act { line-height: 38px; }
 .h-wait { display: none; }
 
 .links li .dim { color: var(--dim); } /* «крупное расписание» under «Календарь» (Vlad 28.12) */
+.side { order: -1; display: flex; flex-direction: column; gap: 16px; } /* «Открыть анкету» above «Открыть в Google» (Vlad 28.12) */
+.links.forms::before { content: "Открыть анкету"; }

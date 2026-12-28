@@ -128,7 +128,7 @@
   function card(e, i) {
     const r = row(e, i);
     const base = "https://drive.google.com/drive/folders/" + e.d;
-    const ev = Object.assign(r, { workUrl: r.docUrl + "#heading=work", folderUrl: base, photosUrl: base + "-photo", acts: [] });
+    const ev = Object.assign(r, { workUrl: r.docUrl + "#heading=work", rawUrl: r.docUrl + "#heading=raw", folderUrl: base, photosUrl: base + "-photo", acts: [] });
     if (!e.archived) {
       ev.why = e.why || {};
       ev.orgUrl = "../org.html?d=" + e.d + "&k=mock";

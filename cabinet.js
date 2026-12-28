@@ -784,8 +784,12 @@
       ? (ev.orgDone ? ' <span class="ok small">проверено</span>' : ' <span class="wt small">ждёт проверки</span>') : "";
     const links = link(e.docUrl, "Открыть документ") + link(ev.workUrl, "Тексты и картинки") +
       link(ev.folderUrl, "Папка мероприятия") + link(ev.photosUrl, "Фото") +
-      link(ev.orgUrl, "Страница организатора", orgMark) + link(ev.buyUrl, "Закупка") + link(SIGNAGE_URL, "Виджет", ' <span class="small dim">digital signage</span>') + link(CALENDAR_URL, "Календарь", ' <span class="small dim">крупное расписание</span>');
+      link(ev.buyUrl, "Закупка") + link(SIGNAGE_URL, "Виджет", ' <span class="small dim">digital signage</span>') + link(CALENDAR_URL, "Календарь", ' <span class="small dim">крупное расписание</span>');
 
+    // second row (Vlad 28.12): both forms with their status next to them
+    const st0 = e.st || {};
+    const formMark = res && ev.rawUrl ? (st0.form === 'done' ? ' <span class="ok small">заполнена</span>' : ' <span class="wt small">не заполнена</span>') : '';
+    const forms = link(ev.rawUrl, "Анкета спикера", formMark) + link(ev.orgUrl, "Анкета организатора", orgMark);
     const fs = freshState[d];
     let fresh = "";
     if (!e.archived) {
@@ -801,7 +805,7 @@
       '<div class="ev-meta">' + meta + "</div>" +
       atHtml + '</div><div class="ev-act">' + fresh + "</div></div>" + mineBlock +
       '<div class="ev-cols"><div class="stages">' + stagesHtml + "</div>" +
-      '<div class="links"><ul>' + links + "</ul></div></div>";
+      '<div class="side">' + (forms ? '<div class="links forms"><ul>' + forms + "</ul></div>" : "") + '<div class="links"><ul>' + links + "</ul></div></div></div>";
     const fl = app.querySelector("[data-fresh]");
     if (fl) fl.addEventListener("click", ev => { ev.preventDefault(); freshCard(d); });
     app.querySelectorAll("[data-act]").forEach(b => b.addEventListener("click", ev => { ev.preventDefault(); runAct(d, b.getAttribute("data-act"), !!b.closest(".ev-mine")); }));
