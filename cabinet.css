@@ -14,8 +14,10 @@ a:focus-visible, button:focus-visible { outline: 1px solid var(--ink); outline-o
 .me { margin-left: auto; font-size: 13px; color: var(--dim); white-space: nowrap; }
 
 .wrap { max-width: var(--w); margin: 0 auto; padding: 0 var(--pad); position: relative; }
-main.wrap { padding-top: 32px; padding-bottom: 48px; }
-.status { position: absolute; top: 6px; left: var(--pad); right: var(--pad); z-index: 1; font-size: 13px; line-height: 20px; color: var(--dim); }
+main.wrap { padding-top: 6px; padding-bottom: 48px; }
+/* in the flow, not on top of the page (review 22.12 У4: a two-line error covered «← Все мероприятия» on the phone);
+   one line = the same 32 px above the page as before */
+.status { min-height: 26px; padding-top: 6px; font-size: 13px; line-height: 20px; color: var(--dim); }
 .status.err { color: var(--err); }
 .msg { padding: 40px 0; color: var(--dim); }
 .msg p { margin: 16px 0 0; }
@@ -169,6 +171,15 @@ html, body { font-size: 15px; line-height: 24px; }
 .linkbtn { background: none; border: 0; padding: 0; font: inherit; font-size: 13px; color: var(--dim); text-decoration: underline; cursor: pointer; white-space: nowrap; }
 .linkbtn:hover { color: var(--ink); }
 .linkbtn:disabled { text-decoration: none; cursor: default; }
+/* a link that is the button of «Ваш шаг» (У1: the step's page / tab when it has no doc button) */
+a.btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+a.btn.act { line-height: 38px; }
+/* У6: an action whose step is done stays pressable (re-sync, a new docx) but doesn't look like «press me» */
+.btn.act.done { color: var(--dim); border-color: var(--line); }
+.btn.act.done:hover { color: var(--ink); }
+.m-note { margin-top: 4px; font-size: 15px; line-height: 24px; color: var(--dim); }
+/* У10: folded stages — only on the phone (below) */
+.g-tog { display: none; }
 
 @media (max-width: 760px) {
   .brand span { display: none; }
@@ -182,10 +193,29 @@ html, body { font-size: 15px; line-height: 24px; }
   .ev-title { font-size: 22px; line-height: 28px; }
   .ev-head { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .ev-act .btn { width: 100%; }
-  .acts-main { width: 100%; }
+  /* У5: two docx buttons side by side were both cut to «Скачать doc…» — on the phone a cluster stands in a column */
+  .acts-main { width: 100%; grid-auto-flow: row; grid-auto-columns: auto; }
+  .ev-mine .btn.act { width: 100%; }
+  /* У10: «ещё рано» / «не нужно» stages show only their head; «Показать шаги» opens one */
+  .g-tog { display: flex; align-items: center; width: 100%; min-height: 44px; padding: 0 16px; background: none; border: 0;
+    border-top: 1px solid var(--line); color: var(--dim); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+  .g-tog:hover { color: var(--ink); }
+  .stage.fold:not(.open) .steps, .stage.fold:not(.open) .g-acts { display: none; }
+  .stage.fold.open .steps { padding-top: 12px; }
+  /* У11: every tap target ≥ 44 px on the phone */
+  .me a { display: inline-block; padding: 12px 0; }
+  .back { display: inline-flex; align-items: center; min-height: 44px; margin: -12px 0 4px; }
+  .status a { display: inline-block; padding: 12px 0; margin: -12px 0; }
+  .btn.main, .btn.act, .g-acts .btn.act, .fbtn { height: 44px; }
+  a.btn.act { line-height: 42px; }
+  .g-acts .btn.act { font-size: 14px; }
+  .linkbtn { min-height: 44px; }
+  .a-links a { display: inline-flex; align-items: center; min-height: 44px; }
+  .links ul { row-gap: 0; }
+  .links li a { display: flex; align-items: center; min-height: 44px; }
   .ev-mine { padding: 16px 16px 16px 13px; }
   .m-title { font-size: 20px; line-height: 28px; }
-  .links ul { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 16px; }
+  .links ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stages { grid-template-columns: minmax(0, 1fr); }
 }
 /* phone: the filters fill the width in equal columns (still one size, one line) */

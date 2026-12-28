@@ -1,8 +1,12 @@
 // Fake server for local preview: cabinet/?mock=1#t=mock  (t=bad → «ссылка больше не работает»).
 // Also fakes the LIVE web app's «act» (stage 2 doc buttons).
+// Preview switches (review 22.12, for screenshots): &role=ROLE_… — «Кто вы?» answered; &stale=1 — the list's timer pass
+// is 2 h old (daily limit); &fail=card — a card read fails (the red status line); &redraw=0 — act answers redrawn:false.
 // Same answers as the cabList / cabCard contract; states computed like progressStates_ in progress.gs.
 (() => {
   "use strict";
+  const Q = typeof URLSearchParams === "function" ? new URLSearchParams((window.location && window.location.search) || "") : { get: () => null };
+  if (Q.get("role")) { try { window.localStorage.setItem("cab_role", Q.get("role")); } catch (e) { /* private mode */ } }
 
   const ROLES = {
     ROLE_TEXTS: "Тёма", ROLE_SMM_PHOTO: "Айсулу", ROLE_DESIGN: "Жоодар", ROLE_APPROVE: "Айгерим",
@@ -13,21 +17,21 @@
     ROLE_MEDIATORS: "старшие медиаторки", ROLE_APPROVE: "маркетолог", ROLE_TRANSLATOR: "", ROLE_ORGANISER: "",
   };
   const STEPS = [
-    { id: "form", title: "Спикер заполнил форму", who: "ROLE_SPEAKER", after: [] },
-    { id: "org", title: "Форма проверена и дополнена", who: "ROLE_ORGANISER", after: ["form"] },
-    { id: "work", title: "Отправлено в работу", who: "ROLE_ORGANISER", after: ["org"] },
-    { id: "txtSite", title: "Тексты для сайта (RU)", who: "ROLE_TEXTS", after: ["work"] },
-    { id: "txtSoc", title: "Тексты для соцсетей (RU)", who: "ROLE_SMM_PHOTO", after: ["work"] },
-    { id: "photo", title: "Фото выбраны", who: "ROLE_SMM_PHOTO", after: ["work"] },
-    { id: "design", title: "Дизайн готов", who: "ROLE_DESIGN", after: ["work"] },
-    { id: "ruOk", title: "Тексты на русском языке утверждены", who: "ROLE_APPROVE", after: ["txtSite", "txtSoc"] },
-    { id: "transl", title: "Тексты переведены (EN, KZ)", who: "ROLE_TRANSLATOR", after: ["ruOk"] },
-    { id: "check", title: "Тексты готовы к проверке", who: "", after: ["transl", "photo"] },
-    { id: "approved", title: "Тексты утверждены к публикации", who: "ROLE_APPROVE", after: ["check"] },
-    { id: "tpl", title: "Готово к выгрузке шаблонов", who: "", after: ["approved", "design"] },
-    { id: "sentYK", title: "Шаблоны Яндекса и kino.kz отправлены", who: "ROLE_MEDIATORS", after: ["tpl"], paid: true },
-    { id: "links", title: "Готовы ссылки на kino.kz и Яндекс", who: "ROLE_MEDIATORS", after: ["sentYK"], paid: true },
-    { id: "sentSite", title: "Шаблон сайта отправлен со ссылками", who: "ROLE_TEXTS", after: ["links", "tpl"] },
+    { id: "form", title: "Спикер заполнил форму", todo: "Заполнить форму спикера", who: "ROLE_SPEAKER", after: [] },
+    { id: "org", title: "Форма проверена и дополнена", todo: "Проверить и дополнить заявку на странице организатора", who: "ROLE_ORGANISER", after: ["form"] },
+    { id: "work", title: "Отправлено в работу", todo: "Запустить в работу", who: "ROLE_ORGANISER", after: ["org"] },
+    { id: "txtSite", title: "Тексты для сайта (RU)", todo: "Написать тексты для сайта (RU)", who: "ROLE_TEXTS", after: ["work"] },
+    { id: "txtSoc", title: "Тексты для соцсетей (RU)", todo: "Написать тексты для соцсетей (RU)", who: "ROLE_SMM_PHOTO", after: ["work"] },
+    { id: "photo", title: "Фото выбраны", todo: "Выбрать фото", who: "ROLE_SMM_PHOTO", after: ["work"] },
+    { id: "design", title: "Дизайн готов", todo: "Сделать афиши и вставить ссылки на них", who: "ROLE_DESIGN", after: ["work"] },
+    { id: "ruOk", title: "Тексты на русском языке утверждены", todo: "Проверить и утвердить русские тексты", who: "ROLE_APPROVE", after: ["txtSite", "txtSoc"] },
+    { id: "transl", title: "Тексты переведены (EN, KZ)", todo: "Перевести тексты на EN и KZ", who: "ROLE_TRANSLATOR", after: ["ruOk"] },
+    { id: "check", title: "Тексты готовы к проверке", todo: "", who: "", after: ["transl", "photo"] },
+    { id: "approved", title: "Тексты утверждены к публикации", todo: "Проверить и утвердить тексты к публикации", who: "ROLE_APPROVE", after: ["check"] },
+    { id: "tpl", title: "Готово к выгрузке шаблонов", todo: "", who: "", after: ["approved", "design"] },
+    { id: "sentYK", title: "Шаблоны Яндекса и kino.kz отправлены", todo: "Скачать и отправить шаблоны Яндекса и kino.kz", who: "ROLE_MEDIATORS", after: ["tpl"], paid: true },
+    { id: "links", title: "Готовы ссылки на kino.kz и Яндекс", todo: "Вставить ссылки на билеты kino.kz и Яндекса", who: "ROLE_MEDIATORS", after: ["sentYK"], paid: true },
+    { id: "sentSite", title: "Шаблон сайта отправлен со ссылками", todo: "Скачать и отправить шаблон сайта со ссылками", who: "ROLE_TEXTS", after: ["links", "tpl"] },
   ];
   const ALL = STEPS.map(s => s.id);
   const upTo = id => ALL.slice(0, ALL.indexOf(id) + 1);
@@ -47,6 +51,10 @@
       dates: ["2026-12-25T20:00:00+05:00"], venue: "Большой зал", free: false, orgDone: true, dept: "art",
       done: upTo("ruOk").concat(["photo", "design"]).filter((x, i, a) => a.indexOf(x) === i),
       why: { transl: ["Нет перевода EN: короткий текст для сайта", "Нет перевода KZ: текст для соцсетей"] } },
+    // the texts are approved and the design is in → the mediators download both templates (two docx buttons)
+    { d: "demo-film", title: "Кинопоказ «Жёлтая кошка» с обсуждением", speaker: "Самал Ерланова",
+      dates: ["2026-12-30T19:00:00+05:00"], venue: "Кинозал", free: false, orgDone: true, dept: "art",
+      done: upTo("tpl"), why: { sentYK: ["шаблоны Яндекса и kino.kz не скачаны (docx)"] } },
     { d: "demo-steppe", title: "Звук степи: лекция о казахской музыке XX века", speaker: "Айгуль Нурланова",
       dates: ["2026-12-20T19:00:00+05:00"], venue: "Лекторий", free: false, orgDone: true, dept: "edu",
       done: upTo("sentYK"), why: { links: ["Нет ссылки на kino.kz", "Нет ссылки на Яндекс Афишу"] } },
@@ -153,12 +161,16 @@
       e.dx = Object.assign(e.dx || {}, { [x.a]: 1 });
       // = sent (live: noteDocxExport_); the site one counts only with the ticket links in (or a free event)
       if (x.a === "docx_site" ? e.free || e.done.indexOf("links") >= 0 : e.dx.docx_yandex && e.dx.docx_kino) e.done.push(x.step);
-      return { ok: true, msg: "Шаблон готов: «" + DOCX[x.a] + " — " + e.title + ".docx» лежит в папке мероприятия.", lines: [],
+      const out = { ok: true, msg: "Шаблон готов: «" + DOCX[x.a] + " — " + e.title + ".docx» лежит в папке мероприятия.", lines: [],
         links: [["Скачать шаблон docx", "#mock-docx"], ["Открыть в Google Drive", "#mock-drive"]] };
+      if (x.a === "docx_site") out.redrawn = Q.get("redraw") !== "0";
+      return out;
     }
     if (e.done.indexOf(x.step) < 0) e.done.push(x.step);
     if (e.why) delete e.why[x.step];
-    return { ok: true, msg: ACT_OK[x.a](e), lines: [], links: [] };
+    const out = { ok: true, msg: ACT_OK[x.a](e), lines: [], links: [] };
+    if (x.a === "ruOk") out.redrawn = Q.get("redraw") !== "0"; // live: ruOk / docx_site redraw ПРОГРЕСС at once
+    return out;
   }
 
   function answer(msg) {
@@ -166,10 +178,15 @@
     if (msg && msg.v === 1 && msg.action === "act") return act(msg); // the live web app: no cabinet token, the doc key k
     if (!msg || msg.v !== 1 || !msg.t || msg.t === "bad") return { ok: false, error: "invalid", fields: ["t"] };
     const common = { ok: true, now, roles: ROLES, roleTitles: ROLE_TITLES, steps: STEPS };
-    if (msg.action === "cabList") return Object.assign(common, { events: EVENTS.map(row) });
+    if (msg.action === "cabList") {
+      // tickAt: the cabinet's last timer pass (cabinet.gs cabTickInfo_); &stale=1 → 2 h ago, the daily limit spent
+      const tick = Q.get("stale") === "1" ? { tickAt: now - 120 * 60000, tickWhy: "budget" } : { tickAt: now - 4 * 60000, tickWhy: "" };
+      return Object.assign(common, tick, { events: EVENTS.map(row) });
+    }
     if (msg.action === "cabCard") {
       const i = EVENTS.findIndex(e => e.d === msg.d);
       if (i < 0) return { ok: false, error: "invalid", fields: ["d"] };
+      if (Q.get("fail") === "card" && !msg.fresh) return { ok: false, error: "read" };
       if (msg.fresh) {   // «обновить сейчас»: pretend the doc moved one step forward (not right after a button)
         const e = EVENTS[i], st = states(e.done, e.free);
         const next = e.acted ? null : ALL.find(id => st[id] === "wait");
