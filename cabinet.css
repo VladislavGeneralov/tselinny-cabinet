@@ -224,3 +224,5 @@ a.btn.act { line-height: 38px; }
   .fbtn { padding: 0 4px; font-size: 12px; }
 }
 .h-wait { display: none; }
+
+.links li .dim { color: var(--dim); } /* «крупное расписание» under «Календарь» (Vlad 28.12) */
