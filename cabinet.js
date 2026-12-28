@@ -596,9 +596,9 @@
     if (!data) return noData(listState, listErr, refreshList);
     setStatus(listState, listErr, refreshList);
     const roles = rolesOf(), titles = titlesOf(), cur = myRole();
-    const keys = WHO_ROLES.concat(Object.keys(DEPTS), [NONE]); // 8 blocks, 4 × 2 (Vlad 18.12)
+    const keys = ["DEPT_EDU", "DEPT_ART", "ROLE_SMM_PHOTO", "ROLE_TEXTS", "ROLE_DESIGN", "ROLE_APPROVE", "ROLE_MEDIATORS", NONE]; // order in pairs left→right (Vlad 28.12)
     const btn = k => {
-      const name = k === NONE ? "Открыть для просмотра" : DEPTS[k] ? DEPT_NAMES[DEPTS[k]] : cap(roles[k] || k);
+      const name = k === NONE ? "👀 Открыть для просмотра" : DEPTS[k] ? DEPT_NAMES[DEPTS[k]] : cap(roles[k] || k);
       const t = k === NONE || DEPTS[k] ? "" : titles[k] || "";
       return '<button class="btn who-btn' + (k === cur ? " on" : "") + '" data-role="' + esc(k) + '">' +
         '<span class="who-name">' + esc(name) + "</span>" +
@@ -624,8 +624,8 @@
     const srvNow = now + (listAt ? Date.now() - listAt : 0);
     const h = wall(srvNow).h;
     if (srvNow - at <= (h >= 8 && h < 22 ? STALE_DAY_MS : STALE_NIGHT_MS)) return "";
-    const why = d0.tickWhy === "budget" ? ", лимит до полуночи" : d0.tickWhy === "error" ? ", сбой обновления" : "";
-    return "Список устарел (с " + stamp(at) + ")" + why + ". Обновите карточку.";
+    // the reason (tickWhy: budget / error) is not shown — the team does not need it (Vlad 28.12); it stays in the data for Vlad
+    return "Список устарел (с " + stamp(at) + "). Обновите карточку.";
   }
 
   /* List */

@@ -10,7 +10,7 @@
 
   const ROLES = {
     ROLE_TEXTS: "Тёма", ROLE_SMM_PHOTO: "Айсулу", ROLE_DESIGN: "Жоодар", ROLE_APPROVE: "Айгерим",
-    ROLE_MEDIATORS: "Крис / Акния", ROLE_TRANSLATOR: "переводчик", ROLE_ORGANISER: "отдел-организатор", ROLE_SPEAKER: "спикер",
+    ROLE_MEDIATORS: "Кристина / Акния", ROLE_TRANSLATOR: "переводчик", ROLE_ORGANISER: "отдел-организатор", ROLE_SPEAKER: "спикер",
   };
   const ROLE_TITLES = {
     ROLE_TEXTS: "контент-менеджерка", ROLE_SMM_PHOTO: "СММ-менеджерка", ROLE_DESIGN: "арт-директор",
@@ -68,7 +68,7 @@
     { d: "demo-modernism", title: "Архитектура советского модернизма в Алматы", speaker: "Мария Петрова",
       dates: ["2027-01-15T18:00:00+05:00"], venue: "Лекторий", free: true, orgDone: true, dept: "art",
       done: ["form", "org", "work", "txtSite", "txtSoc", "photo"],
-      why: { ruOk: ["Тексты RU готовы, ждут утверждения"], design: ["Нет ссылки на афишу 1920×1080"] } },
+      why: { ruOk: ["Тексты на русском языке готовы, ждут утверждения"], design: ["Нет ссылки на афишу 1920×1080"] } },
     { d: "demo-artist", title: "Встреча с художником: процесс и материалы", speaker: "Тимур Абдрахманов",
       dates: ["2026-12-05T18:00:00+05:00"], venue: "Галерея", free: true, orgDone: true, dept: "art", done: ALL.slice() },
     // just came in: the organiser page isn't saved, the department is unknown → both departments see it
