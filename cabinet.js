@@ -763,7 +763,7 @@
     });
     // the 15 steps grouped into the same 5 stages as the list's track
     const byId = {}; steps.forEach((s, i) => { byId[s.id] = stepsLi[i]; });
-    const gWord = { done: "готово", wait: "ждём", future: "", skip: "не нужно" }; // future: just grey (Vlad 28.12)
+    const gWord = { done: "готово", wait: "ждём", future: "ещё рано", skip: "не нужно" }; // the stage head always shows its status; steps inside don't repeat «ещё рано» (Vlad 28.12)
     const stagesHtml = SEGMENTS.map((seg, i) => {
       const gs = e.fin ? "done" : segState(seg, e);
       const ga = acts.filter(x => seg.steps.indexOf(x.step) >= 0 && !inMine[x.a]);
