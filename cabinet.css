@@ -141,7 +141,7 @@ html, body { font-size: 15px; line-height: 24px; }
 .ev-cols { display: flex; flex-direction: column; gap: 24px; }
 .links { order: -1; }
 .ev-cols { align-items: stretch; }
-.links::before { content: "Открыть в Google Drive"; display: block; font-size: 13px; color: var(--dim); margin-bottom: 8px; } /* Vlad 28.12 */
+.links::before { content: "Открыть в Google"; display: block; font-size: 13px; color: var(--dim); margin-bottom: 8px; } /* Vlad 28.12 */
 .links ul { display: flex; flex-wrap: wrap; column-gap: 32px; row-gap: 8px; } /* links close together, not spread over the width (Vlad 28.12) */
 .links li { display: flex; flex-direction: column; justify-content: flex-start; gap: 0; padding: 0; border-top: 0; font-size: 14px; white-space: nowrap; }
 .links li .small { font-size: 12px; line-height: 16px; }
