@@ -16,6 +16,7 @@
   const MOCK = /[?&]mock=1(&|$)/.test(location.search);
   const LS = { t: "cab_t", role: "cab_role", list: "cab_list" };
   const NONE = "none";
+  const CALENDAR_URL = ""; // the team's shared calendar — Vlad will give the link (28.12); empty = the link is hidden
   const WHO_ROLES = ["ROLE_TEXTS", "ROLE_SMM_PHOTO", "ROLE_DESIGN", "ROLE_APPROVE", "ROLE_MEDIATORS"]; // no translator: Vlad 18.12 — the translator only gets a link to the table, no cabinet
   // Vlad 18.12: the two organising departments instead of one «Организатор». They take the ROLE_ORGANISER steps of
   // events whose ORG 4а «Мероприятие относится к» (row.dept) is theirs — or unknown ('' / 'other'): then both see it.
@@ -782,7 +783,7 @@
       ? (ev.orgDone ? ' <span class="ok small">проверено</span>' : ' <span class="wt small">ждёт проверки</span>') : "";
     const links = link(e.docUrl, "Открыть документ") + link(ev.workUrl, "Тексты и картинки") +
       link(ev.folderUrl, "Папка мероприятия") + link(ev.photosUrl, "Фото") +
-      link(ev.orgUrl, "Страница организатора", orgMark) + link(ev.buyUrl, "Закупка");
+      link(ev.orgUrl, "Страница организатора", orgMark) + link(ev.buyUrl, "Закупка") + link(CALENDAR_URL, "Общий календарь");
 
     const fs = freshState[d];
     let fresh = "";

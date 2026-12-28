@@ -141,8 +141,8 @@ html, body { font-size: 15px; line-height: 24px; }
 .ev-cols { display: flex; flex-direction: column; gap: 24px; }
 .links { order: -1; }
 .ev-cols { align-items: stretch; }
-.links::before { display: none; }
-.links ul { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.links::before { content: "Открыть в Google Drive"; display: block; font-size: 13px; color: var(--dim); margin-bottom: 8px; } /* Vlad 28.12 */
+.links ul { display: flex; flex-wrap: wrap; column-gap: 32px; row-gap: 8px; } /* links close together, not spread over the width (Vlad 28.12) */
 .links li { display: flex; flex-direction: column; justify-content: flex-start; gap: 0; padding: 0; border-top: 0; font-size: 14px; white-space: nowrap; }
 .links li .small { font-size: 12px; line-height: 16px; }
 
@@ -215,7 +215,7 @@ a.btn.act { line-height: 38px; }
   .links li a { display: flex; align-items: center; min-height: 44px; }
   .ev-mine { padding: 16px 16px 16px 13px; }
   .m-title { font-size: 20px; line-height: 28px; }
-  .links ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .links ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 8px; }
   .stages { grid-template-columns: minmax(0, 1fr); }
 }
 /* phone: the filters fill the width in equal columns (still one size, one line) */
