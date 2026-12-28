@@ -782,9 +782,10 @@
     const ev = res ? e : {};
     const orgMark = res && ev.orgUrl && typeof ev.orgDone === "boolean"
       ? (ev.orgDone ? ' <span class="ok small">проверено</span>' : ' <span class="wt small">ждёт проверки</span>') : "";
-    const links = link(e.docUrl, "Открыть документ") + link(ev.workUrl, "Тексты и картинки") +
-      link(ev.folderUrl, "Папка мероприятия") + link(ev.photosUrl, "Фото") +
-      link(ev.buyUrl, "Закупка") + link(SIGNAGE_URL, "Виджет", ' <span class="small dim">digital signage</span>') + link(CALENDAR_URL, "Календарь", ' <span class="small dim">крупное расписание</span>');
+    const links = link(ev.workUrl || e.docUrl, "Открыть документ") + // opens on WORK; «Тексты и картинки» was the same doc (Vlad 28.12)
+      link(ev.folderUrl, "Папка мероприятия") + // no separate «Фото» link (Vlad 28.12)
+      // «Закупка» hidden for now (Vlad 28.12)
+      link(SIGNAGE_URL, "Виджет", ' <span class="small dim">digital signage</span>') + link(CALENDAR_URL, "Календарь", ' <span class="small dim">крупное расписание</span>');
 
     // second row (Vlad 28.12): both forms with their status next to them
     const st0 = e.st || {};
