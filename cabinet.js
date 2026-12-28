@@ -693,7 +693,8 @@
   // a department sees an organiser step of an event whose department is unknown / «Другое» — say why (У12)
   function deptNote(s, e, role) {
     if (!DEPTS[role] || s.who !== ORGANISER || e.dept === DEPTS[role]) return "";
-    return "Шаг видят оба отдела.";
+    const both = "шаг видят Образовательный и Арт отдел."; // name them, «оба» was unclear (Vlad 28.12)
+    return e.dept === "other" && e.deptText ? "Отдел «" + e.deptText + "» — " + both : "Отдел не указан — " + both;
   }
 
   /* Event */
