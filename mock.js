@@ -3,12 +3,18 @@
 // (doc) and what the card last read (vals); «Мастер-класс по керамике» has a long text typed in the document after the
 // card was read → saving that field answers a conflict. Drive links with an id starting «closed» → closed access warning.
 // Preview switches (review 22.12, for screenshots): &role=ROLE_… — «Кто вы?» answered; &stale=1 — the list's timer pass
-// is 2 h old (daily limit); &fail=card — a card read fails (the red status line); &redraw=0 — act answers redrawn:false.
+// is 2 h old (daily limit); &fail=card — a card read fails (the red status line); &redraw=0 — act answers redrawn:false;
+// &clip=fail — the browser refuses the clipboard (→ «Ссылка готова — скопировать»).
+// Step 3: «translateLink» — «Сазген» is an old doc without TRANSLATE (the link is made in 2.5 s); EN / KZ are saved too.
 // Same answers as the cabList / cabCard contract; states computed like progressStates_ in progress.gs.
 (() => {
   "use strict";
   const Q = typeof URLSearchParams === "function" ? new URLSearchParams((window.location && window.location.search) || "") : { get: () => null };
   if (Q.get("role")) { try { window.localStorage.setItem("cab_role", Q.get("role")); } catch (e) { /* private mode */ } }
+  if (Q.get("clip") === "fail" && window.navigator) {
+    try { Object.defineProperty(window.navigator, "clipboard", { value: { writeText: () => Promise.reject(new Error("NotAllowedError")) } }); } catch (e) { /* read only */ }
+    if (window.document) window.document.execCommand = () => false;
+  }
 
   const ROLES = {
     ROLE_TEXTS: "Тёма", ROLE_SMM_PHOTO: "Айсулу", ROLE_DESIGN: "Жоодар", ROLE_APPROVE: "Айгерим",
@@ -36,7 +42,7 @@
     { id: "sentSite", title: "Шаблон сайта отправлен со ссылками", todo: "Скачать и отправить шаблон сайта со ссылками", who: "ROLE_TEXTS", after: ["links", "tpl"] },
   ];
   const ALL = STEPS.map(s => s.id);
-  const FIELD_STEP = { txtSite: 1, txtSoc: 1, photo: 1, design: 1, links: 1 };
+  const FIELD_STEP = { txtSite: 1, txtSoc: 1, photo: 1, design: 1, links: 1, transl: 1 };
   const upTo = id => ALL.slice(0, ALL.indexOf(id) + 1);
 
   function states(done, free) {
@@ -110,6 +116,8 @@
     c.conflictAt = { "longText.RU": "Абзац, который вписали в документ, пока вы писали." };
   }
   EVENTS.forEach(e => { e.vals = Object.assign({}, e.doc); if (e.conflictAt) Object.assign(e.doc, e.conflictAt); });
+  // the doc has TRANSLATE (made from the new template / after «Запустить в работу»); «Сазген» — an old doc without it
+  EVENTS.forEach(e => { e.tl = e.d !== "demo-sazgen" && e.done.indexOf("work") >= 0; });
 
   const ago = min => Date.now() - min * 60000;   // server sends t in ms
 
@@ -158,7 +166,8 @@
   function card(e, i) {
     const r = row(e, i);
     const base = "https://drive.google.com/drive/folders/" + e.d;
-    const ev = Object.assign(r, { workUrl: r.docUrl + "#heading=work", rawUrl: r.docUrl + "#heading=raw", folderUrl: base, photosUrl: base + "-photo", acts: [],
+    const ev = Object.assign(r, { workUrl: r.docUrl + "#heading=work", rawUrl: r.docUrl + "#heading=raw",
+      translateUrl: e.tl && !e.archived ? r.docUrl + "?tab=t.translate" : "", folderUrl: base, photosUrl: base + "-photo", acts: [],
       vals: e.archived ? {} : Object.assign({}, e.vals) });
     if (!e.archived) {
       ev.why = e.why || {};
@@ -234,6 +243,7 @@
     const ok = {
       txtSite: !!(v["title.RU"] && v["longText.RU"] && siteShort), txtSoc: !!v["short500.RU"],
       photo: !!(v.sitePhotos && v.sitePreview && (f || v.yandexPhoto)), design: !!v.designLink, links: !!(v.kinoLink && v.yandexLink),
+      transl: ["EN", "KZ"].every(l => v["title." + l] && v["longText." + l] && (v["short300." + l] || v["short500." + l])),
     };
     Object.keys(ok).forEach(id => {
       const i = e.done.indexOf(id);
@@ -249,7 +259,7 @@
     if (!list.length) return { ok: false, error: "invalid", fields: ["fields"], msg: "Нечего сохранять." };
     for (const f of list) {
       const lang = f.lang || "";
-      if (!((TEXT_KEYS.indexOf(f.key) >= 0 && lang === "RU") || (LINK_KEYS.indexOf(f.key) >= 0 && !lang))) {
+      if (!((TEXT_KEYS.indexOf(f.key) >= 0 && ["RU", "EN", "KZ"].indexOf(lang) >= 0) || (LINK_KEYS.indexOf(f.key) >= 0 && !lang))) {
         return { ok: false, error: "invalid", fields: ["fields"], msg: "Это поле из кабинета не меняется: " + f.key + (lang ? " (" + lang + ")" : "") + "." };
       }
     }
@@ -272,9 +282,20 @@
     return out;
   }
 
+  // the LIVE server's «translateLink» (apps-script/translate.gs): an old doc gets the tab, the link comes back
+  function translateLink(msg) {
+    const e = EVENTS.find(x => x.d === msg.d);
+    if (!e || e.archived || msg.k !== "mock") return { ok: false, error: "invalid", fields: ["k"], msg: "Ссылка неверная или устарела." };
+    const created = !e.tl;
+    e.tl = true;
+    e.acted = true;
+    return { ok: true, url: "https://docs.google.com/document/d/" + e.d + "/edit?tab=t.translate", created };
+  }
+
   function answer(msg) {
     const now = Date.now(); // the real server sends ms
     if (msg && msg.v === 1 && msg.action === "act") return act(msg); // the live web app: no cabinet token, the doc key k
+    if (msg && msg.v === 1 && msg.action === "translateLink") return translateLink(msg);
     if (msg && msg.v === 1 && msg.action === "workSave") return workSave(msg);
     if (!msg || msg.v !== 1 || !msg.t || msg.t === "bad") return { ok: false, error: "invalid", fields: ["t"] };
     const common = { ok: true, now, roles: ROLES, roleTitles: ROLE_TITLES, steps: STEPS };
@@ -302,7 +323,8 @@
   }
 
   // act: slow on purpose (3 s for «утвердить тексты», 1.2 s the rest) — the button says «Выполняется…» meanwhile
-  const delay = msg => !msg ? 600 : msg.action === "act" ? (msg.a === "ruOk" ? 3000 : 1200) : msg.action === "workSave" ? 1500 : msg.fresh ? 2000 : 600;
+  const delay = msg => !msg ? 600 : msg.action === "act" ? (msg.a === "ruOk" ? 3000 : 1200) : msg.action === "workSave" ? 1500
+    : msg.action === "translateLink" ? (((EVENTS.find(x => x.d === msg.d) || {}).tl) ? 400 : 2500) : msg.fresh ? 2000 : 600;
   window.CAB_MOCK = {
     post: msg => new Promise(res => setTimeout(() => res(JSON.parse(JSON.stringify(answer(msg)))), delay(msg))),
   };

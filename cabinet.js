@@ -16,6 +16,7 @@
   const MOCK = /[?&]mock=1(&|$)/.test(location.search);
   const LS = { t: "cab_t", role: "cab_role", list: "cab_list" };
   const NONE = "none";
+  const TL_STEP = "transl";                // «Тексты переведены»: «Скопировать ссылку для переводчика» (step 3)
   const SPEAKER_FORM_URL = "https://vladislavgeneralov.github.io/tselinny-speaker-form/"; // «Скопировать ссылку на анкету спикера» (Vlad 28.12)
   const SIGNAGE_URL = "https://docs.google.com/spreadsheets/d/1gkLKcoH0xOAZdtGQef567RFElbLpxQkmLTnVsKOKRkc/edit?gid=0"; // digital signage widget sheet, second to last (Vlad 28.12)
   const CALENDAR_URL = "https://docs.google.com/spreadsheets/d/1X6cM7LNa1t0gMz4S05mN-AHgTtvXP5JMn4VQMjGfHd0/edit?gid=763117181"; // the team's shared calendar, always the last link (Vlad 28.12)
@@ -64,17 +65,20 @@
   };
   const TEXT_KEYS = ["title", "longText", "short300", "short500"];
   const RU4 = TEXT_KEYS.map(k => k + ".RU");
+  const TL8 = [].concat(...["EN", "KZ"].map(l => TEXT_KEYS.map(k => k + "." + l)));
+  const TEXT12 = RU4.concat(TL8);
   // the fields of a step. Form steps are filled in «Ваш шаг» and shown under the step (with «Изменить») to everyone else;
-  // mineOnly = shown only in «Ваш шаг» (Айгерим reads the texts above «Утвердить»); ro = read only (EN / KZ until TRANSLATE)
+  // mineOnly = shown only in «Ваш шаг» (Айгерим reads the texts above «Утвердить»); filled = the read view lists only the
+  // filled ones («Изменить» opens all). EN / KZ (step 3): anyone may edit, the live workSave writes WORK and TRANSLATE.
   const GROUPS = {
     txtSite: { fields: ["title.RU", "longText.RU", "short300.RU"] },
     txtSoc: { fields: ["short500.RU"] },
     photo: { fields: ["sitePhotos", "sitePreview", "yandexPhoto"], wish: "imageWish" },
     design: { fields: ["designLink", "kinoPosterH", "kinoPosterV"], wish: "posterWish" },
     links: { fields: ["kinoLink", "yandexLink"] },
-    transl: { fields: [].concat(...["EN", "KZ"].map(l => TEXT_KEYS.map(k => k + "." + l))), ro: true },
+    transl: { fields: TL8, filled: true },
     ruOk: { fields: RU4, mineOnly: true },
-    approved: { fields: RU4, mineOnly: true, langs: ["RU", "EN", "KZ"] },
+    approved: { fields: TEXT12, mineOnly: true, langs: ["RU", "EN", "KZ"] }, // Айгерим fixes a typo in any language before approving
   };
   const LS_DRAFT = "cab_draft_";             // + docId → { fid: { val, was } } until the doc holds it
   const LINK_RE = /(https?:\/\/|www\.)[^\s,;«»"<>]+/g; // = readWork_ in the live system
@@ -120,6 +124,7 @@
   const keepMine = {};              // d → { stepId: true } form steps shown in «Ваш шаг»: they stay there once done (this visit)
   const formFids = {};              // d + ':' + group → the fields that form shows (what «Сохранить» sends)
   const pendTry = {};               // d → re-reads asked for while the card is older than a save
+  const tlLink = {};                // d → { run, url, ready, copied, manual, err } «Скопировать ссылку для переводчика»
   let deferRender = false;          // a render skipped while a field was focused (patched in place): done on blur
   let flushT = 0, ptrDown = false;
   try { Object.assign(pend, JSON.parse(ssGet("cab_pend") || "{}") || {}); } catch (e) { /* bad JSON: start empty */ }
@@ -564,7 +569,7 @@
   function actsHtml(list, d, e, steps, roles, main, inMine) {
     if (!list.length) return "";
     // stage 3: approving while texts are typed but not saved would approve the old ones
-    const unsaved = RU4.some(f => isDirty(d, f));
+    const unsaved = TEXT12.some(f => isDirty(d, f));
     list = list.map(x => unsaved && (x.a === "ruOk" || x.a === "inWork") && x.state !== "blocked" ? Object.assign({}, x, { state: "blocked", dirty: true }) : x);
     const run = actRun[d], res = actRes[d];
     const btns = list.map((x, i) => {
@@ -646,12 +651,15 @@
     if (n) saveDrafts(d);
   }
   const groupFids = (gid, e) => (GROUPS[gid] ? GROUPS[gid].fields : []).filter(f => hasField(e, f) && !(FIELDS[f] && FIELDS[f].paid && e.free));
+  // EN / KZ texts take the RU field's rules (counter, one line): validateWork_ checks every language the same way
+  const fieldDef = fid => FIELDS[fid] || (/\.(EN|KZ)$/.test(fid) && FIELDS[fid.slice(0, -3) + ".RU"]) || {};
   const labelOf = fid => { const p = fid.split("."); return (FIELDS[p[0] + (p[1] ? ".RU" : "")] || { label: fid }).label; };
+  const langOf = fid => (/\.(EN|KZ)$/.test(fid) ? " (" + fid.slice(-2) + ")" : "");
   const fidOf = x => x.key + (x.lang ? "." + x.lang : "");
 
   // what the live server will warn about too (apps-script/worksave.gs wsWarns_, the same words); never blocks saving
   function clientWarns(fid, val) {
-    const F = FIELDS[fid] || {}, v = norm(val), out = [];
+    const F = fieldDef(fid), v = norm(val), out = [];
     if (!v) return out;
     if (F.max && v.length > F.max) out.push(v.length + " знаков — больше " + F.max + ".");
     if (F.drive) {
@@ -682,12 +690,12 @@
   }
 
   function fieldHtml(d, e, gid, fid) {
-    const F = FIELDS[fid] || {}, dr = draftsOf(d)[fid];
+    const F = fieldDef(fid), dr = draftsOf(d)[fid];
     const val = dr ? String(dr.val) : curVal(d, e, fid);
     const id = "f-" + gid + "-" + fid.replace(".", "-");
     const count = F.max ? '<span class="f-count' + (norm(val).length > F.max ? " over" : "") + '" data-count>' + esc(countText(val, F.max)) + "</span>" : "";
     const conf = conflictOf(d, e, fid);
-    return '<div class="f" data-g="' + esc(gid) + '" data-box="' + esc(fid) + '"><div class="f-head"><label class="f-label" for="' + esc(id) + '">' + esc(labelOf(fid)) + "</label>" + count + "</div>" +
+    return '<div class="f" data-g="' + esc(gid) + '" data-box="' + esc(fid) + '"><div class="f-head"><label class="f-label" for="' + esc(id) + '">' + esc(labelOf(fid) + langOf(fid)) + "</label>" + count + "</div>" +
       (F.hint ? '<div class="f-hint">' + esc(F.hint) + "</div>" : "") +
       // the newline right after <textarea> is dropped by the parser — so a value starting with one survives
       // data-was: the doc value the field shows — what a draft starts from even if a card read came meanwhile (no re-render while typing)
@@ -751,6 +759,64 @@
     return '<div class="a-res err-r" role="alert">' + esc(t) + "</div>";
   }
 
+  /* ---------------- the translator's link (stage 3 step 3) ---------------- */
+
+  // «Скопировать ссылку для переводчика»: the card's translateUrl, or (an old doc without the tab) the LIVE web app makes
+  // the tab first (translateLink, 5–10 s). After such a wait the browser may refuse the clipboard → «Ссылка готова —
+  // скопировать», the next click copies. main = the white main button of the screen (Айгерим's «Ваш шаг»).
+  function tlHtml(d, e, main, place) {
+    const T = tlLink[d] || {}, url = T.url || e.translateUrl;
+    const label = T.run ? "Готовлю ссылку…" : T.copied ? "Скопировано" : T.ready ? "Ссылка готова — скопировать" : main ? "Скопировать ссылку" : "Скопировать ссылку для переводчика"; // in «Ваш шаг» the heading says whose link (fits 390 px)
+    const note = (e.st || {}).ruOk !== "done" ? '<div class="a-why">Тексты на русском языке ещё не утверждены.</div>' : "";
+    const manual = T.manual && url ? '<div class="a-res">Не скопировалось — ссылка: <a href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(url) + "</a></div>" : "";
+    const err = T.err ? '<div class="a-res err-r" role="alert">' + esc(T.err) + "</div>" : "";
+    return '<div class="lv" data-live="tl-' + place + '"><div class="acts' + (place === "m" ? " acts-main" : "") + '"><button type="button" class="btn act' + (main ? " main" : "") +
+      '" data-tl' + (T.run ? " disabled" : "") + ">" + esc(label) + "</button></div>" + note + manual + err + "</div>";
+  }
+
+  const tlErr = r => r.error === "busy" ? r.msg || "Ссылка как раз готовится — подождите."
+    : r.error === "invalid" && (r.fields || []).indexOf("action") >= 0 ? "Сервер ещё не обновлён — попробуйте позже." // the live system without translateLink
+    : r.error === "invalid" ? (r.msg || "Ссылка не подошла.") + " Обновите страницу."
+    : r.error === "server" ? "Не получилось" + (r.msg ? ": " + lowFirst(human(r.msg)).replace(/\.?$/, ".") : ".")
+    : r.error === "timeout" ? "Нет ответа — попробуйте ещё раз."
+    : r.error === "net" && r.offline ? "Нет интернета — не отправлено."
+    : r.error === "net" ? "Связь прервалась — попробуйте ещё раз."
+    : errText(r.error);
+
+  async function tlCopy(d) {
+    const res = cards[d], e = res && res.event;
+    const T = tlLink[d] || (tlLink[d] = {});
+    if (!e || T.run || fatal) return;
+    const done = ok => {
+      T.ready = false; T.copied = ok; T.manual = !ok;
+      render();
+      if (ok) setTimeout(() => { T.copied = false; render(); }, 2000);
+    };
+    const url = T.url || e.translateUrl;
+    if (url) { T.err = null; done(await clip(url)); return; }
+    if (!e.k) return;
+    T.run = true; T.err = null; T.manual = false;
+    render();
+    let r;
+    try {
+      r = await post({ v: 1, action: "translateLink", d, k: e.k }, LIVE_URL, ACT_TIMEOUT_MS);
+      if (!r || typeof r !== "object") r = { ok: false, error: "html" };
+    } catch (err) {
+      r = { ok: false, error: err && err.kind ? err.kind : "net" };
+    }
+    if (r.error === "net" && offline()) r.offline = true;
+    T.run = false;
+    if (r.ok && r.url) {
+      T.url = String(r.url);
+      if (await clip(T.url)) done(true);
+      else { T.ready = true; render(); } // the click is too old for the clipboard now: one more click
+      if (r.created) freshCard(d, true, true); // the card learns translateUrl
+      return;
+    }
+    T.err = tlErr(r);
+    render();
+  }
+
   // read view: label + value; langs → a grid RU | EN | KZ (Айгерим before «Утвердить к публикации»)
   function readHtml(d, e, gid, fids, edit, langs) {
     const btn = edit ? '<button type="button" class="linkbtn v-edit" data-edit="' + esc(gid) + '">Изменить</button>' : "";
@@ -760,7 +826,7 @@
         keys.map(k => '<span class="v-label">' + esc(labelOf(k + ".RU")) + "</span>" +
           langs.map(l => '<div class="v-val" data-lang="' + l + '">' + valHtml(curVal(d, e, k + "." + l)) + "</div>").join("")).join("") + "</div>";
     }
-    return fids.map(fid => '<div class="v"><div class="v-label">' + esc(labelOf(fid)) + (/\.(EN|KZ)$/.test(fid) ? " (" + fid.slice(-2) + ")" : "") + "</div>" +
+    return fids.map(fid => '<div class="v"><div class="v-label">' + esc(labelOf(fid) + langOf(fid)) + "</div>" +
       '<div class="v-val">' + valHtml(curVal(d, e, fid)) + "</div></div>").join("") + btn;
   }
 
@@ -829,7 +895,7 @@
   function onFieldInput(d, t) {
     const res = cards[d], e = res && res.event;
     if (!e) return;
-    const fid = t.getAttribute("data-fid"), F = FIELDS[fid] || {};
+    const fid = t.getAttribute("data-fid"), F = fieldDef(fid);
     if (F.one && /[\r\n]/.test(t.value)) t.value = t.value.replace(/\s*[\r\n]+\s*/g, " "); // a pasted line break in a one-line field
     const o = draftsOf(d), sig = () => Object.keys(o).filter(f => isDirty(d, f)).sort().join();
     const before = sig();
@@ -902,6 +968,7 @@
       if (t.hasAttribute("data-one")) t.addEventListener("keydown", ev => { if (ev.key === "Enter") ev.preventDefault(); });
     });
     on("[data-save]", b => saveGroup(d, b.getAttribute("data-save")));
+    on("[data-tl]", () => tlCopy(d));
     on("[data-edit]", b => {
       const gid = b.getAttribute("data-edit");
       editOpen[d + ":" + gid] = true;
@@ -1068,15 +1135,21 @@
     if (cp) cp.addEventListener("click", () => copyText(SPEAKER_FORM_URL, cp));
   }
 
-  // copy to the clipboard; the button says «Скопировано» for 2 s (old browsers: a hidden textarea)
-  function copyText(text, btn) {
-    const label = btn.textContent;
-    const done = ok => { btn.textContent = ok ? "Скопировано" : "Не скопировалось — ссылка: " + text; setTimeout(() => { btn.textContent = label; }, ok ? 2000 : 8000); };
+  // to the clipboard → Promise<bool> (old browsers / a refused clipboard: a hidden textarea + execCommand)
+  function clip(text) {
     const old = () => {
       const t = document.createElement("textarea"); t.value = text; t.style.position = "fixed"; t.style.opacity = "0";
-      document.body.appendChild(t); t.select(); let ok = false; try { ok = document.execCommand("copy"); } catch (e) {} t.remove(); done(ok);
+      document.body.appendChild(t); t.select(); let ok = false; try { ok = !!document.execCommand("copy"); } catch (e) { ok = false; } t.remove(); return ok;
     };
-    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(() => done(true), old); else old();
+    if (navigator.clipboard && window.isSecureContext) {
+      try { return navigator.clipboard.writeText(text).then(() => true, () => old()); } catch (e) { return Promise.resolve(old()); }
+    }
+    return Promise.resolve(old());
+  }
+  // the button says «Скопировано» for 2 s
+  function copyText(text, btn) {
+    const label = btn.textContent;
+    clip(text).then(ok => { btn.textContent = ok ? "Скопировано" : "Не скопировалось — ссылка: " + text; setTimeout(() => { btn.textContent = label; }, ok ? 2000 : 8000); });
   }
 
   // a waiting name that is me → «… (вы)» (У12: «ждём: <другой отдел>» never told a department it is its step)
@@ -1139,6 +1212,10 @@
     // stage 3: the WORK fields. Editable with the card's doc key, not for an archived event.
     if (res) tidyDrafts(d, e);
     const canEdit = !!(res && !e.archived && e.k && e.vals);
+    // step 3: «Скопировать ссылку для переводчика» — in the stage step «Тексты переведены»; right after the texts in
+    // Russian are approved it is THE button of Айгерим's «Ваш шаг» (then not repeated in the stage, as the doc buttons — У7)
+    const canLink = !!(res && !e.archived && e.k);
+    const tlMine = canLink && !past && role === "ROLE_APPROVE" && st.ruOk === "done" && st[TL_STEP] !== "done" && st[TL_STEP] !== "skip";
     const shown = {};  // fields already on screen as inputs (a draft opens only the first group that has the field)
     const keep = keepMine[d] || (keepMine[d] = {});
     const isForm = s => canEdit && !!GROUPS[s.id] && !GROUPS[s.id].mineOnly && !GROUPS[s.id].ro && groupFids(s.id, e).length > 0;
@@ -1153,7 +1230,7 @@
     // the action of my step is THE main button of the screen (one per screen: the first step that has one, a form or a link)
     let mainUsed = false, formMain = false;
     const inMine = {}; // actions shown in «Ваш шаг» are not repeated in the stages (У7)
-    const mineHtml = myWait.length ? '<div class="ev-mine"><div class="m-label">Ваш шаг</div>' + myWait.map(s => {
+    const mineSteps = myWait.map(s => {
       const note = deptNote(s, e, role);
       const head = '<div class="m-step"><div class="m-title">' + esc(s.todo || s.title) +
         (st[s.id] === "done" ? ' <span class="m-ok">готово</span>' : "") + "</div>" + (note ? '<div class="m-note">' + esc(note) + "</div>" : "");
@@ -1185,7 +1262,16 @@
         (own.length ? actsHtml(own, d, e, steps, roles, main, true)
           : link ? '<div class="acts acts-main"><a class="btn act' + (main ? " main" : "") + '" href="' + esc(link[1]) +
             '" target="_blank" rel="noopener" data-away>' + esc(link[0]) + "</a></div>" : "") + "</div>";
-    }).join("") + "</div>" : "";
+    }).join("");
+    let tlBlock = "";
+    if (tlMine) {
+      const main = !mainUsed;
+      mainUsed = true;
+      const r0 = actRes[d], xr = r0 && r0.mine && r0.a === "ruOk" && acts.find(x => x.a === "ruOk"); // the approval's answer stays above
+      tlBlock = '<div class="m-step"><div class="m-title">Отправить ссылку переводчику</div>' + (xr ? actResHtml(r0, xr, e, steps, roles) : "") +
+        tlHtml(d, e, main, "m") + "</div>";
+    }
+    const mineHtml = mineSteps || tlBlock ? '<div class="ev-mine"><div class="m-label">Ваш шаг</div>' + mineSteps + tlBlock + "</div>" : "";
     // my step is done by my own button → «Ваш шаг» is gone; its answer stays where the button was
     const res0 = actRes[d], x0 = res0 && res0.mine && acts.find(x => x.a === res0.a);
     const mineBlock = mineHtml || (x0 ? '<div class="ev-mine"><div class="m-label">' + esc(x0.title) + "</div>" +
@@ -1203,16 +1289,17 @@
         if (w.length) line += '<ul class="why">' + w.map(x => "<li>" + esc(human(x)) + "</li>").join("") + "</ul>";
       } else line = ''; // inside a stage a status only for «готово» / «ждём»; «ещё рано» / «не нужно» only in the stage head (Vlad 28.12)
       // stage 3: the step's values under it, «Изменить» opens the same form in place (Vlad 28.12: anyone may edit, as in the
-      // doc); not for a step filled in «Ваш шаг» right now; EN / KZ read only
+      // doc); not for a step filled in «Ваш шаг» right now; EN / KZ too (step 3: written into WORK and TRANSLATE)
       const g = GROUPS[s.id];
       let vals = "";
       if (g && !g.mineOnly && res && e.vals && state !== "skip" && myWait.indexOf(s) < 0) {
-        const fids = groupFids(s.id, e).filter(f => !g.ro || curVal(d, e, f));
-        if (fids.length && (state === "done" || state === "wait" || fids.some(f => curVal(d, e, f)))) {
-          vals = '<div class="s-vals">' + (!g.ro && canEdit && groupOpen(d, s.id, fids, shown)
-            ? editHtml(d, e, s.id, fids, shown, steps, roles) : readHtml(d, e, s.id, fids, !g.ro && canEdit)) + "</div>";
+        const all = groupFids(s.id, e), fids = g.filled ? all.filter(f => curVal(d, e, f)) : all;
+        if (all.length && (state === "done" || state === "wait" || fids.some(f => curVal(d, e, f)))) {
+          vals = '<div class="s-vals">' + (canEdit && groupOpen(d, s.id, all, shown)
+            ? editHtml(d, e, s.id, all, shown, steps, roles) : readHtml(d, e, s.id, fids, canEdit)) + "</div>";
         }
       }
+      if (s.id === TL_STEP && canLink && !tlMine && state !== "skip") vals += '<div class="s-tl">' + tlHtml(d, e, false, "s") + "</div>";
       return '<li class="step ' + state + (mine ? " mine" : "") + '"><div class="s-title">' + esc(s.title) + "</div>" +
         '<div class="s-state">' + line + "</div>" + vals + "</li>";
     });

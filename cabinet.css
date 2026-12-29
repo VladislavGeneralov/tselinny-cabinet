@@ -115,7 +115,10 @@ html, body { font-size: 15px; line-height: 24px; }
 .m-title { font-size: 24px; line-height: 32px; font-weight: 700; }
 .m-why { margin-top: 8px; font-size: 15px; line-height: 24px; }
 .ev-cols { display: grid; grid-template-columns: minmax(0, 1fr) 256px; gap: 32px; align-items: start; }
-.stages { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; align-items: start; }
+/* «Тексты» (2nd) holds the values, the forms and «Утвердить тексты на русском языке» — wider, so its buttons fit on one
+   line at 1440 (review 28.12); 761–1200 px: three columns */
+.stages { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) repeat(3, minmax(0, 1fr)); gap: 8px; align-items: start; }
+@media (max-width: 1200px) and (min-width: 761px) { .stages { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .stage { background: var(--panel); }
 .g-head { display: flex; flex-direction: column; padding: 12px 16px; border-top: 4px solid var(--line); }
 .stage.done .g-head { border-top-color: var(--ok); }
@@ -124,7 +127,7 @@ html, body { font-size: 15px; line-height: 24px; }
 .g-name { font-size: 15px; font-weight: 700; }
 .g-state { font-size: 12px; line-height: 16px; color: var(--dim); }
 .stage.future .g-name, .stage.skip .g-name { color: var(--dim); font-weight: 400; }
-.steps { padding: 0 16px 16px; display: grid; gap: 12px; }
+.steps { padding: 0 16px 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; } /* fields never push the column wider */
 .step { }
 .s-mark { display: none; }
 .s-title { font-size: 13px; line-height: 20px; }
@@ -287,12 +290,17 @@ a.btn.act { line-height: 38px; }
 .s-vals .fg-bar .linkbtn { font-size: 13px; }
 .s-vals .f-conf { padding: 8px 10px; }
 .s-vals .f-conf .acts { width: 100%; grid-auto-flow: row; grid-auto-columns: auto; }
+/* step 3: «Скопировать ссылку для переводчика» under «Тексты переведены» — secondary, compact like the stage values */
+.s-tl { margin-top: 8px; }
+.s-tl .acts { width: max-content; max-width: 100%; }
+.s-tl .btn.act { height: 32px; padding: 0 16px; font-size: 13px; }
 @media (max-width: 760px) {
   .f-in, .s-vals .f-in { font-size: 16px; line-height: 24px; } /* 16 px: no zoom on the phone */
   .fg-bar { gap: 0 24px; }
   .fg-bar .acts-main { width: 100%; }
   .fg-bar .linkbtn { display: inline-flex; align-items: center; min-height: 44px; }
-  .s-vals .btn.act, .f-conf .btn.act { height: 44px; }
+  .s-vals .btn.act, .f-conf .btn.act, .s-tl .btn.act { height: 44px; }
+  .s-tl .acts { width: 100%; }
   .f-conf .acts { width: 100%; grid-auto-flow: row; grid-auto-columns: auto; }
   .vgrid { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .vgrid > span:first-child, .vg-h:not(:nth-child(2)) { display: none; }
